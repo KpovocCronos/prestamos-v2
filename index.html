@@ -7404,7 +7404,8 @@ function abrirPlanCuotas(clienteId) {
       monthMap[key].items.push({
         prestId: p.id,
         label: `Crédito ${idx + 1}`,
-        monto: cu.monto,
+        monto: isNaN(parseFloat(cu.saldo)) ? cu.monto : parseFloat(cu.saldo),
+        original: cu.monto,
         nro: cu.nro,
         totalCuotas: totalCuotasReal,
         isLast: cu.nro === maxNro,
@@ -7461,7 +7462,8 @@ function abrirPlanCuotas(clienteId) {
 
     entry.items.forEach(it => {
       const col = PLAN_COLORS[it.colorIdx];
-      timelineHtml += `<span class="plan-tag" style="background:${col.bg};color:${col.color};border:1px solid ${col.border}">${fmt(it.monto)}${it.isLast ? '<span class="plan-tag-last">última</span>' : ''}</span>`;
+      const tachado = it.original - it.monto > 0.5 ? `<span style="text-decoration:line-through;opacity:.55;margin-right:4px">${fmt(it.original)}</span>` : '';
+      timelineHtml += `<span class="plan-tag" style="background:${col.bg};color:${col.color};border:1px solid ${col.border}">${tachado}${fmt(it.monto)}${it.isLast ? '<span class="plan-tag-last">última</span>' : ''}</span>`;
     });
 
     timelineHtml += `</div></div></div>`;
@@ -7508,7 +7510,8 @@ function buildPlanFullHtml(cliente, prestInfo, sortedMonths, monthMap, maxKey) {
     let tags = '';
     entry.items.forEach(it => {
       const c = PLAN_COLORS[it.colorIdx];
-      tags += `<span style="display:inline-flex;align-items:center;gap:3px;font-size:11px;padding:4px 10px;border-radius:20px;font-weight:500;background:${c.bg};color:${c.color};border:1px solid ${c.border}">$${Math.round(it.monto).toLocaleString('es-AR')}${it.isLast ? '<span style="font-size:9px;color:#7874a0;text-transform:uppercase;letter-spacing:.5px;margin-left:3px">última</span>' : ''}</span> `;
+      const tachado = it.original - it.monto > 0.5 ? `<span style="text-decoration:line-through;opacity:.55;margin-right:4px">$${Math.round(it.original).toLocaleString('es-AR')}</span>` : '';
+      tags += `<span style="display:inline-flex;align-items:center;gap:3px;font-size:11px;padding:4px 10px;border-radius:20px;font-weight:500;background:${c.bg};color:${c.color};border:1px solid ${c.border}">${tachado}$${Math.round(it.monto).toLocaleString('es-AR')}${it.isLast ? '<span style="font-size:9px;color:#7874a0;text-transform:uppercase;letter-spacing:.5px;margin-left:3px">última</span>' : ''}</span> `;
     });
 
     rows += `<div style="position:relative;margin-bottom:6px" class="${rowClass}">
