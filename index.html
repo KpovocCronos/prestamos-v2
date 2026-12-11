@@ -44,7 +44,7 @@ body {
   line-height: 1.5;
   overflow: hidden;
 }
-#screen-calculadora { overflow-y: auto; max-height: calc(100vh - 52px); padding-bottom: 40px; }
+#screen-calculadora { overflow-y: auto; max-height: calc(100vh - 52px); max-height: calc(100dvh - 52px); padding-bottom: 40px; }
 button { cursor: pointer; font-family: var(--font); }
 input, select, textarea { font-family: var(--font); }
 a { color: var(--accent2); text-decoration: none; }
@@ -52,7 +52,7 @@ a { color: var(--accent2); text-decoration: none; }
 /* ============================================================
    LAYOUT
    ============================================================ */
-.app { display: flex; height: 100vh; }
+.app { display: flex; height: 100vh; height: 100dvh; } /* dvh: alto visible real en celulares (descuenta la barra del navegador) */
 
 /* SIDEBAR */
 .sidebar {
@@ -675,7 +675,9 @@ tbody td { padding: 12px 16px; font-size: 13px; vertical-align: middle; }
   .topbar { padding: 0 12px; gap: 10px; }
   .topbar-title { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
   #topbar-actions { display: flex; gap: 6px; overflow-x: auto; max-width: 50vw; flex-shrink: 1; }
-  .content { padding: 12px; }
+  .content { padding: 12px 12px calc(32px + env(safe-area-inset-bottom)); }
+  .btn-np-cliente { order: -1; } /* en celular, la acción principal va primera y no al final de la lista */
+  #btn-crear-prestamo { position: sticky; bottom: calc(8px + env(safe-area-inset-bottom)); z-index: 5; box-shadow: 0 6px 24px rgba(0,0,0,.55); }
   .stats-grid { grid-template-columns: 1fr 1fr !important; gap: 8px; margin-bottom: 12px; }
   .stat-card { padding: 12px; min-width: 0; }
   .stat-label { font-size: 10px; letter-spacing: .5px; }
@@ -2711,7 +2713,7 @@ function renderDetalleCliente(clienteId) {
         ${vetado ? `<button class="btn btn-ghost btn-sm" onclick="pedirQuitarVeto('${c.id}')">✓ Quitar veto</button>` : `<button class="btn btn-ghost btn-sm" onclick="pedirVetarCliente('${c.id}')" title="Marca al cliente para no prestarle nunca más (se conserva su historial)">⛔ Vetar</button>`}
         <button class="btn btn-ghost btn-sm" onclick="abrirEditClienteModal('${c.id}')">✏ Editar cliente</button>
         <button class="btn btn-danger btn-sm" onclick="pedirEliminarCliente('${c.id}')">🗑 Eliminar cliente</button>
-        <button class="btn btn-primary btn-sm" onclick="nav('nuevo-prestamo','${c.id}')">+ Nuevo préstamo</button>
+        <button class="btn btn-primary btn-sm btn-np-cliente" onclick="nav('nuevo-prestamo','${c.id}')">+ Nuevo préstamo</button>
       </div>
     </div>
     <div class="detail-grid">
