@@ -1332,7 +1332,10 @@ tbody td { padding: 12px 16px; font-size: 13px; vertical-align: middle; }
                   <label class="form-label">Tercero (quien trajo al cliente)</label>
                   <input class="form-input" id="np-tercero" list="dl-terceros" autocomplete="off" placeholder="Elegí uno existente o escribí uno nuevo">
                   <label class="form-label" style="margin-top:8px">Comisión del tercero (% de la ganancia)</label>
-                  <input class="form-input" id="np-com-pct" type="number" min="0" max="100" step="1" value="20" oninput="recalcNP()">
+                  <input class="form-input" id="np-com-pct" type="number" min="0" max="100" step="any" value="20" oninput="comFijo.np=false;recalcNP()">
+        <label class="form-label" style="margin-top:8px">…o monto fijo de comisión ($)</label>
+        <input class="form-input" id="np-com-monto" type="number" min="0" step="any" placeholder="Ej: 60000" oninput="comFijo.np=true;recalcNP()">
+        <div class="form-hint">Si escribís un monto, el % se calcula solo. Si cambiás el %, se recalcula el monto.</div>
                 </div>
                 <div class="form-field full">
                   <label class="form-label">Notas</label>
@@ -1778,7 +1781,10 @@ tbody td { padding: 12px 16px; font-size: 13px; vertical-align: middle; }
         <label class="form-label">Tercero (quien trajo al cliente)</label>
         <input class="form-input" id="ep-tercero" list="dl-terceros" autocomplete="off" placeholder="Elegí uno existente o escribí uno nuevo">
         <label class="form-label" style="margin-top:8px">Comisión del tercero (%)</label>
-        <input class="form-input" id="ep-com-pct" type="number" min="0" max="100" step="1" value="20" oninput="actualizarPreviewComEp()">
+        <input class="form-input" id="ep-com-pct" type="number" min="0" max="100" step="any" value="20" oninput="comFijo.ep=false;actualizarPreviewComEp()">
+        <label class="form-label" style="margin-top:8px">…o monto fijo de comisión ($)</label>
+        <input class="form-input" id="ep-com-monto" type="number" min="0" step="any" placeholder="Ej: 60000" oninput="comFijo.ep=true;actualizarPreviewComEp()">
+        <div class="form-hint">Si escribís un monto, el % se calcula solo. Si cambiás el %, se recalcula el monto.</div>
         <div class="form-hint" id="ep-com-preview" style="color:var(--amber)"></div>
       </div>
       <div class="form-field full" id="ep-capital-preview" style="display:none">
@@ -1977,7 +1983,10 @@ tbody td { padding: 12px 16px; font-size: 13px; vertical-align: middle; }
         <label class="form-label">Tercero (quien trajo al cliente)</label>
         <input class="form-input" id="refi-tercero" list="dl-terceros" autocomplete="off" placeholder="Elegí uno existente o escribí uno nuevo">
         <label class="form-label" style="margin-top:8px">Comisión del tercero (%)</label>
-        <input class="form-input" id="refi-com-pct" type="number" min="0" max="100" step="1" value="20" oninput="recalcRefi()">
+        <input class="form-input" id="refi-com-pct" type="number" min="0" max="100" step="any" value="20" oninput="comFijo.refi=false;recalcRefi()">
+        <label class="form-label" style="margin-top:8px">…o monto fijo de comisión ($)</label>
+        <input class="form-input" id="refi-com-monto" type="number" min="0" step="any" placeholder="Ej: 60000" oninput="comFijo.refi=true;recalcRefi()">
+        <div class="form-hint">Si escribís un monto, el % se calcula solo. Si cambiás el %, se recalcula el monto.</div>
       </div>
     </div>
 
@@ -2795,6 +2804,32 @@ function pctComision(p) {
   return isFinite(v) && v >= 0 ? v : COMISION_PCT_DEFAULT;
 }
 
+// Comisión editable como % o como monto fijo ($). comFijo[form] = true cuando
+// el último dato escrito fue el monto: ese monto manda y el % se deriva
+// (se guarda con 6 decimales para que todo lo que recalcula con % — extras,
+// salteos, revisar comisiones — siga dando el mismo monto).
+const comFijo = { np: false, ep: false, refi: false };
+function fmtPct(v) { return String(Math.round((parseFloat(v) || 0) * 100) / 100); }
+// Devuelve { pct, com } y deja sincronizados los dos inputs del formulario.
+function sincComision(form, gb) {
+  const pctEl = document.getElementById(form + '-com-pct');
+  const montoEl = document.getElementById(form + '-com-monto');
+  if (comFijo[form] && montoEl) {
+    let monto = Math.max(0, parseFloat(montoEl.value) || 0);
+    if (gb > 0) {
+      if (monto > gb) monto = gb;
+      const pct = Math.round(monto / gb * 100 * 1e6) / 1e6;
+      if (pctEl) pctEl.value = pct;
+      return { pct, com: monto };
+    }
+    return { pct: leerPct(form + '-com-pct'), com: 0 };
+  }
+  const pct = leerPct(form + '-com-pct');
+  const com = gb * pct / 100;
+  if (montoEl && document.activeElement !== montoEl) montoEl.value = gb > 0 ? Math.round(com) : '';
+  return { pct, com };
+}
+
 // Parte del tercero dentro de un monto cobrado de este crédito: misma
 // proporción que usa la pantalla Terceros (comisión / total del crédito).
 function comisionDeMonto(p, monto) {
@@ -2989,7 +3024,7 @@ function renderDetallePrestamo(prestId) {
          <div class="detail-row"><span class="detail-key">Interés</span><span class="detail-val mono">${p.interes}</span></div>
          <div class="detail-row"><span class="detail-key">Total a devolver</span><span class="detail-val mono">${fmt(p.total)}</span></div>
          <div class="detail-row"><span class="detail-key">Ganancia bruta</span><span class="detail-val mono text-green">${fmt(p.ganBruta)}</span></div>
-         ${esTercero(p) ? (() => { const ct = cuentaTerceroPrest(p); return `<div class="detail-row"><span class="detail-key">Comisión tercero (${pctComision(p)}%)</span><span class="detail-val mono text-amber">${fmt(p.comision)}</span></div>
+         ${esTercero(p) ? (() => { const ct = cuentaTerceroPrest(p); return `<div class="detail-row"><span class="detail-key">Comisión tercero (${fmtPct(pctComision(p))}%)</span><span class="detail-val mono text-amber">${fmt(p.comision)}</span></div>
          <div class="detail-row"><span class="detail-key">↳ Ganada sobre lo cobrado</span><span class="detail-val mono">${fmt(ct.devengada)}</span></div>
          <div class="detail-row"><span class="detail-key">↳ Ya le pagaste</span><span class="detail-val mono text-green">${fmt(ct.pagada)}</span></div>
          <div class="detail-row"><span class="detail-key">↳ Le debés hoy</span><span class="detail-val mono ${ct.aPagar > 0.5 ? 'text-red' : ''}">${fmt(ct.aPagar)}${ct.aPagar > 0.5 ? ` <button class="btn btn-amber btn-sm" style="padding:2px 8px;font-size:11px" onclick="abrirLiquidacionModal('${p.id}')">Pagar</button>` : ''}</span></div>`; })() : ''}
@@ -3297,8 +3332,9 @@ function calcularMontosNP() {
   const total = cuotaM * cuotas;
   const interesEf = cap > 0 ? (total / cap - 1) * 100 : 0;
   const gb = total - cap;
-  const pct = leerPct('np-com-pct');
-  const com = tipo === 'tercero' ? gb * pct / 100 : 0;
+  const sc = sincComision('np', gb);
+  const pct = sc.pct;
+  const com = tipo === 'tercero' ? sc.com : 0;
   const gn = gb - com;
   return { cap, cuotas, tipo, total, cuotaM, interesEf, gb, com, gn, pct };
 }
@@ -3313,7 +3349,7 @@ function recalcNP() {
   if (intEfEl) intEfEl.textContent = (Math.round(m.interesEf * 100) / 100) + '%';
   document.getElementById('np-r-gb').textContent = fmt(m.gb);
   document.getElementById('np-r-com').textContent = fmt(m.com);
-  document.getElementById('np-r-com-pct').textContent = m.pct;
+  document.getElementById('np-r-com-pct').textContent = fmtPct(m.pct);
   document.getElementById('np-r-gn').textContent = fmt(m.gn);
   document.getElementById('np-r-cuota').textContent = fmt(cuotaM);
   document.getElementById('np-r-freq').textContent = npFreqLabel;
@@ -3416,6 +3452,9 @@ async function crearPrestamo() {
     const calMsg = calRows.length === cuotas ? ' y ' + cuotas + ' eventos en Calendar ✓' : calRows.length > 0 ? ' (' + calRows.length + '/' + cuotas + ' en Calendar)' : '';
     invalidateCache();
     showToast('✓ Préstamo creado con ' + cuotas + ' cuotas' + calMsg);
+    // El monto fijo de comisión es de ESTE crédito: el próximo arranca con el %.
+    comFijo.np = false;
+    document.getElementById('np-com-pct').value = COMISION_PCT_DEFAULT;
     await loadAll(true);
     nav('prestamos');
   } catch(e) {
@@ -3488,7 +3527,7 @@ function abrirPagoModal(cuotaId) {
   document.getElementById('ppi-com-box').style.display = conCom ? '' : 'none';
   if (conCom) {
     document.getElementById('ppi-tercero').textContent = nombreTercero(prest);
-    document.getElementById('ppi-com-pct').textContent = '(' + pctComision(prest) + '% de la ganancia)';
+    document.getElementById('ppi-com-pct').textContent = '(' + fmtPct(pctComision(prest)) + '% de la ganancia)';
     document.getElementById('ppi-com-cuota').textContent = fmt(comisionDeMonto(prest, cuota.monto));
     const cta = cuentaTerceroPrest(prest);
     document.getElementById('ppi-com-deuda').textContent = fmt(cta.aPagar) + (cta.adelantado > 0.5 ? ' (adelantado ' + fmt(cta.adelantado) + ')' : '');
@@ -5559,6 +5598,8 @@ function abrirEditPrestModal(prestId) {
   document.getElementById('ep-tipo').value = (p.tipo === 'tercero' || p.tipo === 'De tercero') ? 'tercero' : 'propio';
   document.getElementById('ep-tercero').value = esTercero(p) ? nombreTercero(p) : '';
   document.getElementById('ep-com-pct').value = esTercero(p) ? pctComision(p) : COMISION_PCT_DEFAULT;
+  document.getElementById('ep-com-monto').value = esTercero(p) ? Math.round(p.comision || 0) : '';
+  comFijo.ep = false;
   document.getElementById('ep-notas').value = separarNotas(p.notas).texto;
   poblarDatalistTerceros();
   toggleEpTercero();
@@ -5627,8 +5668,8 @@ function actualizarPreviewComEp() {
   const cap = parseFloat(document.getElementById('ep-capital').value) || 0;
   const int = parseFloat(document.getElementById('ep-interes').value) || 0;
   const gb = totalEditPrest(p, cap, int) - cap;
-  const pct = leerPct('ep-com-pct');
-  el.textContent = 'Comisión del tercero: ' + fmt(gb * pct / 100) + ' (' + pct + '% de la ganancia ' + fmt(gb) + ') · Te queda: ' + fmt(gb - gb * pct / 100);
+  const { pct, com } = sincComision('ep', gb);
+  el.textContent = 'Comisión del tercero: ' + fmt(com) + ' (' + fmtPct(pct) + '% de la ganancia ' + fmt(gb) + ') · Te queda: ' + fmt(gb - com);
 }
 function closeEditPrestModal() { document.getElementById('editPrestModal').classList.remove('open'); editPrestId = null; }
 
@@ -5652,7 +5693,6 @@ async function guardarEditPrest() {
       renombrarOtros = otros.map(x => ({ prestId: x.id, nombre: terceroEscrito }));
     }
   }
-  const comPct = tipo === 'tercero' ? leerPct('ep-com-pct') : '';
   const notasTexto = document.getElementById('ep-notas').value.trim();
   if (!nuevoCapital || nuevoCapital <= 0) { showToast('El capital debe ser mayor a 0', 'error'); return; }
   if (nuevoInteres < 0) { showToast('El interés no puede ser negativo', 'error'); return; }
@@ -5672,7 +5712,10 @@ async function guardarEditPrest() {
     const ganBruta = nuevoTotal - nuevoCapital;
     // La comisión se calcula con el tipo NUEVO elegido en el form (no el
     // viejo): si pasa de propio a tercero arranca a comisionar y viceversa.
-    const comision = tipo === 'tercero' ? ganBruta * comPct / 100 : 0;
+    // Puede venir como % o como monto fijo escrito a mano.
+    const scEp = sincComision('ep', ganBruta);
+    const comPct = tipo === 'tercero' ? scEp.pct : '';
+    const comision = tipo === 'tercero' ? scEp.com : 0;
     const ganNeta = ganBruta - comision;
     const terceroFinal = tercero;
 
@@ -5856,6 +5899,8 @@ function abrirRefinanciarModal(clienteId) {
   document.getElementById('refi-tercero-field').style.display = 'none';
   document.getElementById('refi-tercero').value = '';
   document.getElementById('refi-com-pct').value = COMISION_PCT_DEFAULT;
+  document.getElementById('refi-com-monto').value = '';
+  comFijo.refi = false;
   poblarDatalistTerceros();
 
   recalcRefi();
@@ -5902,11 +5947,11 @@ function recalcRefi() {
   const capital = saldoTotal + extra;
   const total = capital * (1 + interes / 100);
   const gb = total - capital;
-  const pct = leerPct('refi-com-pct');
-  const com = tipo === 'tercero' ? gb * pct / 100 : 0;
+  const { pct, com: comCalc } = sincComision('refi', gb);
+  const com = tipo === 'tercero' ? comCalc : 0;
   const gn = gb - com;
   const cuotaVal = total / cuotas;
-  document.getElementById('refi-p-com-pct').textContent = pct;
+  document.getElementById('refi-p-com-pct').textContent = fmtPct(pct);
 
   document.getElementById('refi-p-capital').textContent = fmt(capital);
   const desgloseRow = document.getElementById('refi-p-desglose-row');
@@ -5943,7 +5988,6 @@ async function confirmarRefinanciar() {
   const freqDias = parseInt(document.getElementById('refi-freq').value) || 30;
   const tipo = document.getElementById('refi-tipo').value;
   const tercero = tipo === 'tercero' ? canonizarTercero(document.getElementById('refi-tercero')?.value) : '';
-  const refiPct = tipo === 'tercero' ? leerPct('refi-com-pct') : '';
   const fechaStr = document.getElementById('refi-fecha').value;
 
   if (!fechaStr) { showToast('Elegí una fecha de inicio', 'error'); return; }
@@ -6014,7 +6058,9 @@ async function confirmarRefinanciar() {
     const capital = saldoTotal + extra;
     const total = capital * (1 + interes / 100);
     const gb = total - capital;
-    const com = tipo === 'tercero' ? gb * refiPct / 100 : 0;
+    const scRefi = sincComision('refi', gb);
+    const refiPct = tipo === 'tercero' ? scRefi.pct : '';
+    const com = tipo === 'tercero' ? scRefi.com : 0;
     const gn = gb - com;
     const cuotaM = total / cuotasN;
     const notaNuevo = 'Refinanciación de: ' + selIds.join(', ') + (extra > 0 ? ' + ' + fmt(extra) + ' extra entregado en efectivo' : '');
@@ -7042,7 +7088,7 @@ function renderTercerosContenido() {
       const cl = DB.clientes.find(x => x.id === p.clienteId) || {};
       return `<tr class="clickable" onclick="nav('detalle-prestamo','${p.id}')">
         <td><div class="td-name">${cl.id ? escapeHtml(cl.apellido) + ', ' + escapeHtml(cl.nombre) : escapeHtml(p.nombre)}</div><div class="td-sub">${p.id} · ${escapeHtml(p.fechaInicio)}</div></td>
-        <td class="td-mono">${pctComision(p)}%</td>
+        <td class="td-mono">${fmtPct(pctComision(p))}%</td>
         <td class="td-mono">${fmt(c.com)}</td>
         <td class="td-mono">${fmt(c.cobrado)} <span class="td-sub">de ${fmt(p.total)}</span></td>
         <td class="td-mono text-amber">${fmt(c.devengada)}</td>
@@ -7090,7 +7136,7 @@ function abrirLiquidacionCon(prests, nombre) {
   document.getElementById('liq-tbody').innerHTML = liqFilas.map((c, i) => {
     const cl = DB.clientes.find(x => x.id === c.p.clienteId) || {};
     return `<tr>
-      <td><div class="td-name">${cl.id ? escapeHtml(cl.apellido) + ', ' + escapeHtml(cl.nombre) : escapeHtml(c.p.nombre)}</div><div class="td-sub">${c.p.id} · ${pctComision(c.p)}%</div></td>
+      <td><div class="td-name">${cl.id ? escapeHtml(cl.apellido) + ', ' + escapeHtml(cl.nombre) : escapeHtml(c.p.nombre)}</div><div class="td-sub">${c.p.id} · ${fmtPct(pctComision(c.p))}%</div></td>
       <td class="td-mono">${fmt(c.aPagar)}</td>
       <td class="td-mono">${fmt(c.restante)}</td>
       <td><input class="form-input" id="liq-m-${i}" type="number" min="0" step="100" style="width:120px" value="${Math.round(c.aPagar)}" oninput="actualizarTotalLiq()"></td>
@@ -7312,7 +7358,7 @@ function abrirRevisarComisionesModal() {
     const cl = DB.clientes.find(x => x.id === f.p.clienteId) || {};
     return `<tr>
       <td><input type="checkbox" class="rev-com-chk" data-i="${i}" checked></td>
-      <td><div class="td-name">${cl.id ? escapeHtml(cl.apellido) + ', ' + escapeHtml(cl.nombre) : escapeHtml(f.p.nombre)}</div><div class="td-sub">${f.p.id} · ${esTercero(f.p) ? 'Tercero ' + pctComision(f.p) + '%' : 'Propio'}</div></td>
+      <td><div class="td-name">${cl.id ? escapeHtml(cl.apellido) + ', ' + escapeHtml(cl.nombre) : escapeHtml(f.p.nombre)}</div><div class="td-sub">${f.p.id} · ${esTercero(f.p) ? 'Tercero ' + fmtPct(pctComision(f.p)) + '%' : 'Propio'}</div></td>
       <td class="td-mono">${fmt(f.p.total)}</td>
       <td class="td-mono ${f.totalMal ? 'text-amber' : ''}">${fmt(f.totalCuotas)}</td>
       <td class="td-mono">${fmt(f.p.comision)}</td>
