@@ -768,6 +768,11 @@ tbody td { padding: 12px 16px; font-size: 13px; vertical-align: middle; }
     <div class="modal-sub" id="pago-modal-sub">Cuota 1 — PREST-0001</div>
     <div class="calc-box" id="pago-prest-info" style="display:none;margin-bottom:12px">
       <div class="calc-row" id="ppi-tercero-row"><span class="calc-label">Tercero</span><span class="calc-val text-amber" id="ppi-tercero">—</span></div>
+      <div id="ppi-com-box" style="display:none">
+        <div class="calc-row"><span class="calc-label">Le toca de esta cuota <span id="ppi-com-pct"></span></span><span class="calc-val text-amber" id="ppi-com-cuota">—</span></div>
+        <div class="calc-row"><span class="calc-label">De este pago</span><span class="calc-val text-amber" id="ppi-com-pago">—</span></div>
+        <div class="calc-row"><span class="calc-label">Le debés hoy por este crédito</span><span class="calc-val" id="ppi-com-deuda">—</span></div>
+      </div>
       <div id="ppi-notas-row" style="font-size:12px;margin-top:4px"><div class="calc-label" style="margin-bottom:2px">Notas del préstamo</div><div id="ppi-notas" style="white-space:pre-wrap;color:var(--text)"></div></div>
     </div>
     <div class="form-grid">
@@ -2569,7 +2574,8 @@ async function renderDashboard() {
                 '<td style="padding:10px 18px;font-size:12px;font-family:var(--mono);color:var(--muted)">' + c.prestId + '</td>'+
                 '<td style="padding:10px 18px;font-size:12px;font-family:var(--mono)">' + c.nro + '/' + (p.cuotas||'?') + '</td>'+
                 '<td style="padding:10px 18px;font-size:13px">' + vencLabel + badgeAplazos(c.prestId, c.nro) + '</td>'+
-                '<td style="padding:10px 18px;font-size:13px;font-family:var(--mono);font-weight:600">' + fmt(c.saldo) + '</td>'+
+                '<td style="padding:10px 18px;font-size:13px;font-family:var(--mono);font-weight:600">' + fmt(c.saldo) +
+                  (esTercero(p) && p.comision > 0 ? '<div style="font-size:11px;font-weight:400;color:var(--amber);margin-top:2px" title="Lo que le toca al tercero de esta cuota">→ ' + escapeHtml(nombreTercero(p)) + ' ' + fmt(comisionDeMonto(p, c.monto)) + '</div>' : '') + '</td>'+
                 '<td style="padding:10px 18px">' + estadoPill(c.estado) + '</td>'+
                 '<td style="padding:10px 18px;white-space:nowrap"><button class="btn btn-primary btn-sm" onclick="event.stopPropagation();abrirPagoModal(\'' + c.id + '\')">Pagar</button> <button class="btn btn-ghost btn-sm" style="font-size:11px;padding:4px 8px" title="El cliente pidió más tiempo: mover la fecha de pago" onclick="event.stopPropagation();abrirAplazarModal(\'' + c.id + '\')">📅</button></td>'+
               '</tr>';
@@ -2787,6 +2793,13 @@ function pctComision(p) {
   if (String(p.comPctRaw || '').trim() === '') return COMISION_PCT_DEFAULT;
   const v = parseMonto(p.comPctRaw);
   return isFinite(v) && v >= 0 ? v : COMISION_PCT_DEFAULT;
+}
+
+// Parte del tercero dentro de un monto cobrado de este crédito: misma
+// proporción que usa la pantalla Terceros (comisión / total del crédito).
+function comisionDeMonto(p, monto) {
+  if (!esTercero(p) || !(p.total > 0) || !(p.comision > 0)) return 0;
+  return (monto || 0) * p.comision / p.total;
 }
 
 // Clave de comparación: sin mayúsculas, sin tildes, sin "de " adelante y
@@ -3471,7 +3484,16 @@ function abrirPagoModal(cuotaId) {
   document.getElementById('ppi-tercero').textContent = tercero;
   document.getElementById('ppi-notas-row').style.display = notasPrest ? '' : 'none';
   document.getElementById('ppi-notas').textContent = notasPrest;
-  document.getElementById('pago-prest-info').style.display = (tercero || notasPrest) ? '' : 'none';
+  const conCom = esTercero(prest) && prest.comision > 0;
+  document.getElementById('ppi-com-box').style.display = conCom ? '' : 'none';
+  if (conCom) {
+    document.getElementById('ppi-tercero').textContent = nombreTercero(prest);
+    document.getElementById('ppi-com-pct').textContent = '(' + pctComision(prest) + '% de la ganancia)';
+    document.getElementById('ppi-com-cuota').textContent = fmt(comisionDeMonto(prest, cuota.monto));
+    const cta = cuentaTerceroPrest(prest);
+    document.getElementById('ppi-com-deuda').textContent = fmt(cta.aPagar) + (cta.adelantado > 0.5 ? ' (adelantado ' + fmt(cta.adelantado) + ')' : '');
+  }
+  document.getElementById('pago-prest-info').style.display = (tercero || notasPrest || conCom) ? '' : 'none';
   calcPagoModal();
   renderPagoAjuste(cuota);
   document.getElementById('pagoModal').classList.add('open');
@@ -3644,6 +3666,9 @@ function calcPagoModal() {
   document.getElementById('pc-total').textContent   = fmt(pagoActual.monto);
   document.getElementById('pc-pagado').textContent  = fmt(pagoActual.pagado);
   document.getElementById('pc-este').textContent    = fmt(monto);
+  const prestPM = DB.prestamos.find(p => p.id === pagoActual.prestId);
+  const comEl = document.getElementById('ppi-com-pago');
+  if (comEl && prestPM) comEl.textContent = fmt(comisionDeMonto(prestPM, monto));
   document.getElementById('pc-atraso').textContent  = diasAtraso + ' días';
   document.getElementById('pc-atraso').style.color  = diasAtraso > 0 ? 'var(--red)' : 'var(--green)';
   document.getElementById('pc-saldo').textContent   = saldoNuevo <= 0 ? '$0 — Cuota saldada ✓' : fmt(saldoNuevo);
