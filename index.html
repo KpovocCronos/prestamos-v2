@@ -1347,7 +1347,8 @@ tbody td { padding: 12px 16px; font-size: 13px; vertical-align: middle; }
               <div class="calc-row"><span class="calc-label">Total a devolver</span><span class="calc-val" id="np-r-total">$140.000</span></div>
               <div class="calc-row"><span class="calc-label">Interés efectivo</span><span class="calc-val text-amber" id="np-r-int-ef">40%</span></div>
               <div class="calc-row"><span class="calc-label">Ganancia bruta</span><span class="calc-val text-green" id="np-r-gb">$40.000</span></div>
-              <div class="calc-row" id="np-r-com-row" style="display:none"><span class="calc-label">Comisión <span id="np-r-com-pct">20</span>% (tercero)</span><span class="calc-val text-amber" id="np-r-com">$8.000</span></div>
+              <div class="calc-row" id="np-r-com-row" style="display:none"><span class="calc-label">Comisión <span id="np-r-com-pct">20</span>% (tercero) — total</span><span class="calc-val text-amber" id="np-r-com">$8.000</span></div>
+              <div class="calc-row" id="np-r-comc-row" style="display:none"><span class="calc-label">↳ Al tercero por cuota</span><span class="calc-val text-amber" id="np-r-comc">—</span></div>
               <div class="calc-row"><span class="calc-label">Ganancia neta</span><span class="calc-val text-green" id="np-r-gn">$40.000</span></div>
               <div class="calc-row"><span class="calc-label">Cuota <span id="np-r-freq" class="text-accent">mensual</span></span><span class="calc-val text-accent" id="np-r-cuota">$23.333</span></div>
             </div>
@@ -1995,7 +1996,8 @@ tbody td { padding: 12px 16px; font-size: 13px; vertical-align: middle; }
       <div class="calc-row" id="refi-p-desglose-row" style="display:none"><span class="calc-label">↳ Saldo refinanciado + dinero extra</span><span class="calc-val" id="refi-p-desglose">—</span></div>
       <div class="calc-row"><span class="calc-label">Total a devolver</span><span class="calc-val" id="refi-p-total">$0</span></div>
       <div class="calc-row"><span class="calc-label">Ganancia bruta</span><span class="calc-val text-green" id="refi-p-gb">$0</span></div>
-      <div class="calc-row" id="refi-p-com-row" style="display:none"><span class="calc-label">Comisión <span id="refi-p-com-pct">20</span>%</span><span class="calc-val text-amber" id="refi-p-com">$0</span></div>
+      <div class="calc-row" id="refi-p-com-row" style="display:none"><span class="calc-label">Comisión <span id="refi-p-com-pct">20</span>% — total</span><span class="calc-val text-amber" id="refi-p-com">$0</span></div>
+      <div class="calc-row" id="refi-p-comc-row" style="display:none"><span class="calc-label">↳ Al tercero por cuota</span><span class="calc-val text-amber" id="refi-p-comc">$0</span></div>
       <div class="calc-row"><span class="calc-label">Ganancia neta</span><span class="calc-val text-green" id="refi-p-gn">$0</span></div>
       <div class="calc-row"><span class="calc-label">Valor de cuota</span><span class="calc-val text-accent" id="refi-p-cuota">$0</span></div>
     </div>
@@ -3354,6 +3356,8 @@ function recalcNP() {
   document.getElementById('np-r-cuota').textContent = fmt(cuotaM);
   document.getElementById('np-r-freq').textContent = npFreqLabel;
   document.getElementById('np-r-com-row').style.display = tipo === 'tercero' ? 'flex' : 'none';
+  document.getElementById('np-r-comc-row').style.display = tipo === 'tercero' ? 'flex' : 'none';
+  document.getElementById('np-r-comc').textContent = fmt(m.com / cuotas) + ' × ' + cuotas;
   const pluralMap = { 'mensual':'mensuales', 'bimestral':'bimestrales', 'quincenal':'quincenales', 'semanal':'semanales' };
   const labelPlural = pluralMap[npFreqLabel] || npFreqLabel;
   document.getElementById('np-preview-badge').textContent = cuotas + ' cuotas · ' + labelPlural;
@@ -5669,7 +5673,8 @@ function actualizarPreviewComEp() {
   const int = parseFloat(document.getElementById('ep-interes').value) || 0;
   const gb = totalEditPrest(p, cap, int) - cap;
   const { pct, com } = sincComision('ep', gb);
-  el.textContent = 'Comisión del tercero: ' + fmt(com) + ' (' + fmtPct(pct) + '% de la ganancia ' + fmt(gb) + ') · Te queda: ' + fmt(gb - com);
+  const nCuo = DB.cuotas.filter(c => c.prestId === editPrestId && c.estado !== 'Refinanciada' && c.estado !== 'Salteada').length;
+  el.textContent = 'Comisión del tercero: ' + fmt(com) + (nCuo > 1 ? ' (≈ ' + fmt(com / nCuo) + ' por cuota × ' + nCuo + ')' : '') + ' · ' + fmtPct(pct) + '% de la ganancia ' + fmt(gb) + ' · Te queda: ' + fmt(gb - com);
 }
 function closeEditPrestModal() { document.getElementById('editPrestModal').classList.remove('open'); editPrestId = null; }
 
@@ -5963,6 +5968,8 @@ function recalcRefi() {
   document.getElementById('refi-p-gn').textContent = fmt(gn);
   document.getElementById('refi-p-cuota').textContent = fmt(cuotaVal);
   document.getElementById('refi-p-com-row').style.display = tipo === 'tercero' ? 'flex' : 'none';
+  document.getElementById('refi-p-comc-row').style.display = tipo === 'tercero' ? 'flex' : 'none';
+  document.getElementById('refi-p-comc').textContent = fmt(com / cuotas) + ' × ' + cuotas;
   document.getElementById('refi-tercero-field').style.display = tipo === 'tercero' ? 'flex' : 'none';
 
   // Enable/disable confirm button
@@ -6983,26 +6990,35 @@ function cuentaTerceroPrest(p, desde, hasta) {
   const enMes = f => { if (!desde) return false; const d = parseFecha(f); return !!d && d >= desde && d < hasta; };
   const cobrado = sumar(pagos, x => x.monto);
   const devengada = Math.min(com, cobrado * ratioCom);
-  const pagada = sumar(liqs, l => l.monto);
+  const pagadaReal = sumar(liqs, l => l.monto);
+  // Crédito terminado (cobrado completo o refinanciado): se da por pagada al
+  // tercero su parte de lo cobrado, sin tener que cargar la liquidación a mano.
+  // Se fecha el día del último cobro del crédito.
+  const est = calcEstadoPrestamo(p.id);
+  const finalizado = est === 'Finalizado' || est === 'Refinanciado';
+  const autoPagada = finalizado ? Math.max(0, devengada - pagadaReal) : 0;
+  const ultCobro = pagos.reduce((u, x) => { const d = parseFecha(x.fecha); return d && (!u || d > u) ? d : u; }, null);
+  const autoFecha = autoPagada > 0.5 && ultCobro ? fmtFechaES(ultCobro) : '';
+  const pagada = pagadaReal + autoPagada;
   const pagosMes = pagos.filter(x => enMes(x.fecha));
   const cobradoMes = sumar(pagosMes, x => x.monto);
   return {
-    p, com, cobrado, devengada, pagada,
+    p, com, cobrado, devengada, pagada, pagadaReal, autoPagada, autoFecha, finalizado,
     aPagar: Math.max(0, devengada - pagada),
     adelantado: Math.max(0, pagada - devengada),
-    restante: Math.max(0, com - pagada),
+    restante: finalizado ? 0 : Math.max(0, com - pagada),
     futura: p.estado === 'Refinanciado' ? 0 : Math.max(0, com - devengada),
     saldo: saldoPrestamo(p.id),
     cobradoMes,
     comMes: cobradoMes * ratioCom,
     gnMes: cobradoMes * ratioGN,
-    pagadaMes: sumar(liqs.filter(l => enMes(l.fecha)), l => l.monto),
+    pagadaMes: sumar(liqs.filter(l => enMes(l.fecha)), l => l.monto) + (autoFecha && enMes(autoFecha) ? autoPagada : 0),
   };
 }
 
 function totalizarCuentas(cs) {
   const t = {};
-  ['com','cobrado','devengada','pagada','aPagar','adelantado','restante','futura','saldo','cobradoMes','comMes','gnMes','pagadaMes']
+  ['com','cobrado','devengada','pagada','pagadaReal','autoPagada','aPagar','adelantado','restante','futura','saldo','cobradoMes','comMes','gnMes','pagadaMes']
     .forEach(k => { t[k] = sumar(cs, c => c[k]); });
   return t;
 }
@@ -7051,14 +7067,18 @@ function renderTercerosContenido() {
     <div class="stat-card"><div class="stat-label">Cobrado en ${escapeHtml(label)}</div><div class="stat-value">${fmt(t.cobradoMes)}</div><div class="stat-meta">De créditos de ${quien}</div></div>
     <div class="stat-card"><div class="stat-label">Te quedó a vos</div><div class="stat-value text-green">${fmt(t.gnMes)}</div><div class="stat-meta">Tu ganancia neta del mes (sin capital)</div></div>
     <div class="stat-card"><div class="stat-label">Comisión generada</div><div class="stat-value text-amber">${fmt(t.comMes)}</div><div class="stat-meta">Pagado en el mes: ${fmt(t.pagadaMes)}</div></div>
-    <div class="stat-card"><div class="stat-label">Le debés hoy</div><div class="stat-value ${t.aPagar > 0.5 ? 'text-red' : ''}">${fmt(t.aPagar)}</div><div class="stat-meta">Futura (al seguir cobrando): ${fmt(t.futura)}${t.adelantado > 0.5 ? ' · Adelantado: ' + fmt(t.adelantado) : ''}</div></div>`;
+    <div class="stat-card"><div class="stat-label">Le debés hoy</div><div class="stat-value ${t.aPagar > 0.5 ? 'text-red' : ''}">${fmt(t.aPagar)}</div><div class="stat-meta">Futura (al seguir cobrando): ${fmt(t.futura)}${t.adelantado > 0.5 ? ' · Adelantado: ' + fmt(t.adelantado) : ''}</div></div>
+    <div class="stat-card"><div class="stat-label">Cobrado — total histórico</div><div class="stat-value">${fmt(t.cobrado)}</div><div class="stat-meta">${prests.length} crédito${prests.length !== 1 ? 's' : ''} de ${quien}</div></div>
+    <div class="stat-card"><div class="stat-label">Te quedó a vos — total</div><div class="stat-value text-green">${fmt(sumar(cuentas, c => c.p.total > 0 ? c.cobrado * (c.p.ganNeta || 0) / c.p.total : 0))}</div><div class="stat-meta">Ganancia neta de todo lo cobrado</div></div>
+    <div class="stat-card"><div class="stat-label">Comisión generada — total</div><div class="stat-value text-amber">${fmt(t.devengada)}</div><div class="stat-meta">De ${fmt(t.com)} pactados en total</div></div>
+    <div class="stat-card"><div class="stat-label">Pagado al tercero — total</div><div class="stat-value text-green">${fmt(t.pagada)}</div><div class="stat-meta">${t.autoPagada > 0.5 ? 'Incluye ' + fmt(t.autoPagada) + ' auto (créditos finalizados)' : 'Cargado a mano'}</div></div>`;
 
   const thead = document.getElementById('ter-thead'), tbody = document.getElementById('ter-tbody');
   const acciones = document.getElementById('ter-tabla-acciones');
   if (!terSel) {
     document.getElementById('ter-tabla-titulo').textContent = 'Por tercero';
     acciones.innerHTML = '';
-    thead.innerHTML = '<tr><th>Tercero</th><th>Créditos</th><th>Saldo por cobrar</th><th>Cobrado mes</th><th>Comisión mes</th><th>Le debés hoy</th><th>Futura</th><th></th></tr>';
+    thead.innerHTML = '<tr><th>Tercero</th><th>Créditos</th><th>Saldo por cobrar</th><th>Cobrado mes</th><th>Comisión mes</th><th>Comisión total</th><th>Pagado total</th><th>Le debés hoy</th><th>Futura</th><th></th></tr>';
     tbody.innerHTML = lista.map(g => {
       const cs = g.prestamos.map(p => cuentaTerceroPrest(p, desde, hasta));
       const tg = totalizarCuentas(cs);
@@ -7070,11 +7090,13 @@ function renderTercerosContenido() {
         <td class="td-mono">${fmt(tg.saldo)}</td>
         <td class="td-mono">${fmt(tg.cobradoMes)}</td>
         <td class="td-mono text-amber">${fmt(tg.comMes)}</td>
+        <td class="td-mono text-amber">${fmt(tg.devengada)}<div class="td-sub">de ${fmt(tg.com)}</div></td>
+        <td class="td-mono text-green">${fmt(tg.pagada)}</td>
         <td class="td-mono ${tg.aPagar > 0.5 ? 'text-red' : ''}">${fmt(tg.aPagar)}</td>
         <td class="td-mono">${fmt(tg.futura)}</td>
         <td style="white-space:nowrap">${tg.aPagar > 0.5 ? `<button class="btn btn-amber btn-sm" onclick="event.stopPropagation();abrirLiquidacionTercero(decodeURIComponent('${k}'))">Pagar</button>` : ''}</td>
       </tr>`;
-    }).join('') || '<tr><td colspan="8" style="text-align:center;padding:24px;color:var(--muted)">No hay créditos de tercero</td></tr>';
+    }).join('') || '<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--muted)">No hay créditos de tercero</td></tr>';
   } else {
     const g = grupos[terSel];
     document.getElementById('ter-tabla-titulo').textContent = 'Créditos de ' + g.nombre;
@@ -7092,7 +7114,7 @@ function renderTercerosContenido() {
         <td class="td-mono">${fmt(c.com)}</td>
         <td class="td-mono">${fmt(c.cobrado)} <span class="td-sub">de ${fmt(p.total)}</span></td>
         <td class="td-mono text-amber">${fmt(c.devengada)}</td>
-        <td class="td-mono text-green">${fmt(c.pagada)}</td>
+        <td class="td-mono text-green">${fmt(c.pagada)}${c.autoPagada > 0.5 ? '<div class="td-sub">auto: crédito finalizado</div>' : ''}</td>
         <td class="td-mono ${c.aPagar > 0.5 ? 'text-red' : ''}">${fmt(c.aPagar)}${c.adelantado > 0.5 ? `<div class="td-sub">adelantado ${fmt(c.adelantado)}</div>` : ''}</td>
         <td class="td-mono">${fmt(c.futura)}</td>
         <td>${estadoPill2(calcEstadoPrestamo(p.id))}</td>
@@ -7103,7 +7125,11 @@ function renderTercerosContenido() {
 
   // Historial de pagos a terceros
   const idsSel = new Set(prests.map(p => p.id));
-  const liqs = (DB.liquidaciones || []).filter(l => idsSel.has(l.prestId) || (!terSel && !l.prestId))
+  // Pagos automáticos (créditos finalizados) se listan junto a los cargados a mano.
+  const autos = cuentas.filter(c => c.autoPagada > 0.5).map(c => ({
+    id: 'AUTO-' + c.p.id, fecha: c.autoFecha || '', tercero: nombreTercero(c.p), prestId: c.p.id,
+    monto: c.autoPagada, notas: 'Automático: crédito ' + (calcEstadoPrestamo(c.p.id) === 'Refinanciado' ? 'refinanciado' : 'finalizado'), auto: true }));
+  const liqs = (DB.liquidaciones || []).filter(l => idsSel.has(l.prestId) || (!terSel && !l.prestId)).concat(autos)
     .sort((a, b) => (parseFecha(b.fecha) || 0) - (parseFecha(a.fecha) || 0) || b.id.localeCompare(a.id));
   document.getElementById('ter-liq-sub').textContent = liqs.length + ' pago' + (liqs.length !== 1 ? 's' : '') + ' · ' + fmt(sumar(liqs, l => l.monto));
   document.getElementById('ter-liq-tbody').innerHTML = liqs.map(l => `<tr>
@@ -7112,7 +7138,7 @@ function renderTercerosContenido() {
       <td class="td-mono">${l.prestId ? `<a href="#" onclick="event.preventDefault();nav('detalle-prestamo','${escapeHtml(l.prestId)}')">${escapeHtml(l.prestId)}</a>` : '—'}</td>
       <td class="td-mono text-green">${fmt(l.monto)}</td>
       <td class="td-sub">${escapeHtml(l.notas)}</td>
-      <td><button class="btn btn-ghost btn-sm" onclick="eliminarLiquidacion('${escapeHtml(l.id)}')" title="Borrar este pago">🗑</button></td>
+      <td>${l.auto ? '' : `<button class="btn btn-ghost btn-sm" onclick="eliminarLiquidacion('${escapeHtml(l.id)}')" title="Borrar este pago">🗑</button>`}</td>
     </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;padding:18px;color:var(--muted)">Todavía no registraste pagos a terceros</td></tr>';
 }
 
