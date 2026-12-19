@@ -1212,6 +1212,10 @@ tbody td { padding: 12px 16px; font-size: 13px; vertical-align: middle; }
           </div>
           <div id="ter-avisos"></div>
           <div class="stats-grid" id="ter-stats"></div>
+          <div class="table-wrap" id="ter-mora-wrap" style="margin-bottom:20px;display:none">
+            <div class="card-header"><span class="card-title">🔴 En mora — créditos de tercero</span><span class="text-muted" style="font-size:12px" id="ter-mora-sub"></span></div>
+            <div id="ter-mora-body"></div>
+          </div>
           <div class="table-wrap" style="margin-bottom:20px">
             <div class="card-header"><span class="card-title" id="ter-tabla-titulo">Por tercero</span><span id="ter-tabla-acciones"></span></div>
             <div style="overflow-x:auto"><table><thead id="ter-thead"></thead><tbody id="ter-tbody"></tbody></table></div>
@@ -7123,6 +7127,8 @@ function renderTercerosContenido() {
     }).join('') || '<tr><td colspan="10" style="text-align:center;padding:24px;color:var(--muted)">Sin créditos</td></tr>';
   }
 
+  renderMoraTerceros(prests);
+
   // Historial de pagos a terceros
   const idsSel = new Set(prests.map(p => p.id));
   // Pagos automáticos (créditos finalizados) se listan junto a los cargados a mano.
@@ -7140,6 +7146,71 @@ function renderTercerosContenido() {
       <td class="td-sub">${escapeHtml(l.notas)}</td>
       <td>${l.auto ? '' : `<button class="btn btn-ghost btn-sm" onclick="eliminarLiquidacion('${escapeHtml(l.id)}')" title="Borrar este pago">🗑</button>`}</td>
     </tr>`).join('') || '<tr><td colspan="6" style="text-align:center;padding:18px;color:var(--muted)">Todavía no registraste pagos a terceros</td></tr>';
+}
+
+// ---------- Mora de créditos de tercero ----------
+// Cuotas vencidas sin pagar (mismo criterio que el rojo del dashboard), más los
+// créditos ya mandados a Cobranzas, agrupado por tercero para pasarle la lista.
+let _moraTerceros = {};
+function moraDeTerceros(prests) {
+  const hoy = new Date(); hoy.setHours(0,0,0,0);
+  const grupos = {};
+  prests.forEach(p => {
+    const venc = DB.cuotas.filter(c => c.prestId === p.id && c.saldo > 0.01 && c.estado !== 'Pagada' && !c.estado.startsWith('Pagada con') && c.estado !== 'Refinanciada' && c.estado !== 'Salteada')
+      .map(c => ({ ...c, _f: parseFecha(c.vencimiento) })).filter(c => c._f && c._f < hoy)
+      .sort((a, b) => a._f - b._f);
+    if (!venc.length) return;
+    const cl = DB.clientes.find(x => x.id === p.clienteId) || {};
+    let ult = null;
+    DB.pagos.forEach(pg => { if (pg.prestId === p.id && pg.monto > 0) { const f = parseFecha(pg.fecha); if (f && (!ult || f > ult)) ult = f; } });
+    const k = claveTercero(p.terceroNombre) || '(sin nombre)';
+    if (!grupos[k]) grupos[k] = { clave: k, nombre: nombreTercero(p), items: [] };
+    grupos[k].items.push({
+      p, cliente: cl.apellido ? cl.apellido + ', ' + cl.nombre : p.nombre,
+      nVenc: venc.length, monto: sumar(venc, c => c.saldo),
+      dias: Math.floor((hoy - venc[0]._f) / 86400000), desde: venc[0]._f,
+      ultimoPago: ult, enCobranza: p.estado === 'En cobranza',
+    });
+  });
+  const lista = Object.values(grupos);
+  lista.forEach(g => g.items.sort((a, b) => b.dias - a.dias));
+  lista.sort((a, b) => sumar(b.items, i => i.monto) - sumar(a.items, i => i.monto));
+  return lista;
+}
+function renderMoraTerceros(prests) {
+  const lista = moraDeTerceros(prests);
+  _moraTerceros = {};
+  lista.forEach(g => { _moraTerceros[g.clave] = g; });
+  const wrap = document.getElementById('ter-mora-wrap');
+  wrap.style.display = lista.length ? '' : 'none';
+  if (!lista.length) return;
+  const n = sumar(lista, g => g.items.length);
+  document.getElementById('ter-mora-sub').textContent = n + ' crédito' + (n !== 1 ? 's' : '') + ' · ' + fmt(sumar(lista, g => sumar(g.items, i => i.monto))) + ' vencido';
+  document.getElementById('ter-mora-body').innerHTML = lista.map(g => `
+    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 18px;background:var(--bg3);border-top:1px solid var(--border)">
+      <div><b>${escapeHtml(g.nombre)}</b> <span class="td-sub" style="display:inline">· ${g.items.length} crédito${g.items.length !== 1 ? 's' : ''} · ${fmt(sumar(g.items, i => i.monto))}</span></div>
+      <button class="btn btn-primary btn-sm" onclick="copiarMoraTercero(decodeURIComponent('${argTercero(g.clave)}'), this)">📋 Copiar para WhatsApp</button>
+    </div>
+    <div style="overflow-x:auto"><table>
+      <thead><tr><th>Cliente</th><th>Crédito</th><th>Atraso</th><th>Cuotas vencidas</th><th>Monto vencido</th><th>Último pago</th></tr></thead>
+      <tbody>${g.items.map(i => `<tr class="clickable" onclick="nav('detalle-prestamo','${i.p.id}')">
+        <td><div class="td-name">${escapeHtml(i.cliente)}</div>${i.enCobranza ? '<div class="td-sub" style="color:var(--red)">🚨 en cobranza</div>' : ''}</td>
+        <td class="td-mono">${i.p.id}</td>
+        <td class="td-mono text-red fw-700">${i.dias} días<div class="td-sub">desde ${fmtFecha(i.desde)}</div></td>
+        <td class="td-mono">${i.nVenc}</td>
+        <td class="td-mono text-red">${fmt(i.monto)}</td>
+        <td>${i.ultimoPago ? fmtFecha(i.ultimoPago) : '<span class="text-muted">Nunca pagó</span>'}</td>
+      </tr>`).join('')}</tbody>
+    </table></div>`).join('');
+}
+function copiarMoraTercero(clave, btn) {
+  const g = _moraTerceros[clave];
+  if (!g) return;
+  const lineas = g.items.map(i => `• ${i.cliente} — ${i.dias} días de atraso, ${i.nVenc} cuota${i.nVenc !== 1 ? 's' : ''} (${fmt(i.monto)})` + (i.ultimoPago ? `, último pago ${fmtFecha(i.ultimoPago)}` : ', nunca pagó'));
+  const msg = `Hola! Estos clientes tuyos están atrasados:\n\n${lineas.join('\n')}\n\nTotal vencido: ${fmt(sumar(g.items, i => i.monto))}\n¿Me decís qué onda con cada uno? 🙏`;
+  const ok = () => { const t = btn.textContent; btn.textContent = '✓ Copiado'; setTimeout(() => btn.textContent = t, 1500); };
+  if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(msg).then(ok, () => prompt('Copiá el mensaje:', msg));
+  else prompt('Copiá el mensaje:', msg);
 }
 
 // ---------- Pago al tercero ----------
