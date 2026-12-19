@@ -7149,15 +7149,16 @@ function renderTercerosContenido() {
 }
 
 // ---------- Mora de créditos de tercero ----------
-// Cuotas vencidas sin pagar (mismo criterio que el rojo del dashboard), más los
-// créditos ya mandados a Cobranzas, agrupado por tercero para pasarle la lista.
+// Cuotas sin pagar vencidas o que vencen HOY (lo que el dashboard pinta de rojo),
+// incluidos los créditos ya mandados a Cobranzas, agrupado por tercero para pasarle la lista.
 let _moraTerceros = {};
 function moraDeTerceros(prests) {
   const hoy = new Date(); hoy.setHours(0,0,0,0);
+  const manana = new Date(hoy); manana.setDate(manana.getDate() + 1);
   const grupos = {};
   prests.forEach(p => {
     const venc = DB.cuotas.filter(c => c.prestId === p.id && c.saldo > 0.01 && c.estado !== 'Pagada' && !c.estado.startsWith('Pagada con') && c.estado !== 'Refinanciada' && c.estado !== 'Salteada')
-      .map(c => ({ ...c, _f: parseFecha(c.vencimiento) })).filter(c => c._f && c._f < hoy)
+      .map(c => ({ ...c, _f: parseFecha(c.vencimiento) })).filter(c => c._f && c._f < manana)
       .sort((a, b) => a._f - b._f);
     if (!venc.length) return;
     const cl = DB.clientes.find(x => x.id === p.clienteId) || {};
@@ -7168,7 +7169,8 @@ function moraDeTerceros(prests) {
     grupos[k].items.push({
       p, cliente: cl.apellido ? cl.apellido + ', ' + cl.nombre : p.nombre,
       nVenc: venc.length, monto: sumar(venc, c => c.saldo),
-      dias: Math.floor((hoy - venc[0]._f) / 86400000), desde: venc[0]._f,
+      dias: Math.max(0, Math.round((hoy - venc[0]._f) / 86400000)), desde: venc[0]._f,
+      nHoy: venc.filter(c => c._f >= hoy).length,
       ultimoPago: ult, enCobranza: p.estado === 'En cobranza',
     });
   });
@@ -7185,7 +7187,7 @@ function renderMoraTerceros(prests) {
   wrap.style.display = lista.length ? '' : 'none';
   if (!lista.length) return;
   const n = sumar(lista, g => g.items.length);
-  document.getElementById('ter-mora-sub').textContent = n + ' crédito' + (n !== 1 ? 's' : '') + ' · ' + fmt(sumar(lista, g => sumar(g.items, i => i.monto))) + ' vencido';
+  document.getElementById('ter-mora-sub').textContent = n + ' crédito' + (n !== 1 ? 's' : '') + ' · ' + fmt(sumar(lista, g => sumar(g.items, i => i.monto))) + ' vencido o vence hoy';
   document.getElementById('ter-mora-body').innerHTML = lista.map(g => `
     <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 18px;background:var(--bg3);border-top:1px solid var(--border)">
       <div><b>${escapeHtml(g.nombre)}</b> <span class="td-sub" style="display:inline">· ${g.items.length} crédito${g.items.length !== 1 ? 's' : ''} · ${fmt(sumar(g.items, i => i.monto))}</span></div>
@@ -7196,7 +7198,7 @@ function renderMoraTerceros(prests) {
       <tbody>${g.items.map(i => `<tr class="clickable" onclick="nav('detalle-prestamo','${i.p.id}')">
         <td><div class="td-name">${escapeHtml(i.cliente)}</div>${i.enCobranza ? '<div class="td-sub" style="color:var(--red)">🚨 en cobranza</div>' : ''}</td>
         <td class="td-mono">${i.p.id}</td>
-        <td class="td-mono text-red fw-700">${i.dias} días<div class="td-sub">desde ${fmtFecha(i.desde)}</div></td>
+        <td class="td-mono text-red fw-700">${i.dias === 0 ? 'HOY' : i.dias + ' día' + (i.dias !== 1 ? 's' : '')}<div class="td-sub">${i.dias === 0 ? 'vence ' : 'desde '}${fmtFecha(i.desde)}${i.dias > 0 && i.nHoy ? ' · +' + i.nHoy + ' vence hoy' : ''}</div></td>
         <td class="td-mono">${i.nVenc}</td>
         <td class="td-mono text-red">${fmt(i.monto)}</td>
         <td>${i.ultimoPago ? fmtFecha(i.ultimoPago) : '<span class="text-muted">Nunca pagó</span>'}</td>
@@ -7206,8 +7208,8 @@ function renderMoraTerceros(prests) {
 function copiarMoraTercero(clave, btn) {
   const g = _moraTerceros[clave];
   if (!g) return;
-  const lineas = g.items.map(i => `• ${i.cliente} — ${i.dias} días de atraso, ${i.nVenc} cuota${i.nVenc !== 1 ? 's' : ''} (${fmt(i.monto)})` + (i.ultimoPago ? `, último pago ${fmtFecha(i.ultimoPago)}` : ', nunca pagó'));
-  const msg = `Hola! Estos clientes tuyos están atrasados:\n\n${lineas.join('\n')}\n\nTotal vencido: ${fmt(sumar(g.items, i => i.monto))}\n¿Me decís qué onda con cada uno? 🙏`;
+  const lineas = g.items.map(i => `• ${i.cliente} — ${i.dias === 0 ? 'vencía hoy' : i.dias + ' día' + (i.dias !== 1 ? 's' : '') + ' de atraso'}, ${i.nVenc} cuota${i.nVenc !== 1 ? 's' : ''} (${fmt(i.monto)})` + (i.ultimoPago ? `, último pago ${fmtFecha(i.ultimoPago)}` : ', nunca pagó'));
+  const msg = `Hola! Estos clientes tuyos tienen cuotas sin pagar:\n\n${lineas.join('\n')}\n\nTotal adeudado: ${fmt(sumar(g.items, i => i.monto))}\n¿Me decís qué onda con cada uno? 🙏`;
   const ok = () => { const t = btn.textContent; btn.textContent = '✓ Copiado'; setTimeout(() => btn.textContent = t, 1500); };
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(msg).then(ok, () => prompt('Copiá el mensaje:', msg));
   else prompt('Copiá el mensaje:', msg);
