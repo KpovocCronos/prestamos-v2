@@ -851,6 +851,38 @@ tbody td { padding: 12px 16px; font-size: 13px; vertical-align: middle; }
   </div>
 </div>
 
+<!-- PROMESA MODAL (cobranzas: el moroso dijo que paga tal día) -->
+<div class="modal-overlay" id="promesaModal">
+  <div class="modal">
+    <div class="modal-title" id="prom-titulo">Promesa de pago</div>
+    <div class="modal-sub" id="prom-sub">—</div>
+    <div class="calc-box" id="prom-actual" style="margin-bottom:14px;display:none"></div>
+    <div class="form-grid">
+      <div class="form-field">
+        <label class="form-label">¿Qué día paga?</label>
+        <input class="form-input" type="date" id="prom-fecha">
+      </div>
+      <div class="form-field">
+        <label class="form-label">Hora del aviso</label>
+        <input class="form-input" type="time" id="prom-hora">
+      </div>
+      <div class="form-field full">
+        <label class="form-label">Monto prometido ($)</label>
+        <input class="form-input" type="number" id="prom-monto" min="0" placeholder="Vacío si solo dijo &quot;algo&quot;">
+      </div>
+      <div class="form-field full">
+        <label class="form-label">Notas</label>
+        <input class="form-input" id="prom-notas" placeholder="Opcional... ej: cobra el viernes, llamar después de las 18">
+      </div>
+    </div>
+    <div class="form-hint" style="margin-top:10px">Te crea un aviso en tu Google Calendar para ese día. No cambia la deuda ni los vencimientos.</div>
+    <div class="modal-footer">
+      <button class="btn btn-ghost" onclick="cerrarPromesaModal()">Cancelar</button>
+      <button class="btn btn-primary" id="btn-promesa" onclick="guardarPromesa()">Guardar promesa</button>
+    </div>
+  </div>
+</div>
+
 <!-- MODAL APLAZAR CUOTA (mover fecha de vencimiento) -->
 <div class="modal-overlay" id="aplazarModal">
   <div class="modal">
@@ -2023,7 +2055,7 @@ tbody td { padding: 12px 16px; font-size: 13px; vertical-align: middle; }
 const CFG_KEY = 'prestamos_cfg';
 let CFG = JSON.parse(localStorage.getItem(CFG_KEY) || '{}');
 let TOKEN = null;
-let DB = { clientes: [], prestamos: [], cuotas: [], pagos: [], documentos: [], calendario: [], liquidaciones: [] };
+let DB = { clientes: [], prestamos: [], cuotas: [], pagos: [], documentos: [], calendario: [], liquidaciones: [], promesas: [] };
 let npFreqDias = 30, npFreqLabel = 'mensual', npClienteSeleccionado = null, npModoCliente = 'existente';
 let npModoCalculo = 'interes'; // 'interes' = se ingresa %, 'cuota' = se ingresa monto por cuota
 let pagoActual = null;
@@ -2274,12 +2306,13 @@ async function loadAll(force = false) {
   _loadingPromise = (async () => {
     try {
       if (!_localeDetectado) { _localeDetectado = true; await detectarLocaleSheet(); }
-      const [clientes, prestamos, cuotas, pagos, liquidaciones] = await Promise.all([
+      const [clientes, prestamos, cuotas, pagos, liquidaciones, promesas] = await Promise.all([
         sheetsGet('Clientes!A2:L'),
         sheetsGet('Préstamos!A2:Q'),
         sheetsGet('Cuotas!A2:J'),
         sheetsGet('Pagos!A2:H'),
         sheetsGetOpcional('Liquidaciones!A1:F').catch(e => { console.warn('Liquidaciones no disponible', e); return null; }),
+        sheetsGetOpcional('Promesas!A1:L').catch(e => { console.warn('Promesas no disponible', e); return null; }),
       ]);
       DB.clientes  = clientes.map(rowToCliente).filter(c => c.id && c.id.startsWith('CLI-'));
       DB.prestamos = prestamos.map(rowToPrestamo).filter(p => p.id && p.id.startsWith('PREST-'));
@@ -2287,6 +2320,7 @@ async function loadAll(force = false) {
       DB.pagos     = pagos.map(rowToPago).filter(p => p.id && p.id.startsWith('PAGO-'));
       // Si falló la lectura de Liquidaciones se conservan las ya cargadas (no mostrar deudas infladas)
       if (liquidaciones) DB.liquidaciones = liquidaciones.map(rowToLiquidacion).filter(l => l.id && l.id.startsWith('LIQ-'));
+      if (promesas) DB.promesas = promesas.map(rowToPromesa).filter(p => p.id.startsWith('PROM-'));
       _lastLoad = Date.now();
     } catch(e) {
       console.error(e);
@@ -2344,6 +2378,7 @@ function rowToCliente(r)  { return { id:r[0]||'', apellido:r[1]||'', nombre:r[2]
 function rowToPrestamo(r) { return { id:r[0]||'', clienteId:r[1]||'', nombre:r[2]||'', fechaInicio:r[3]||'', capital:parseMonto(r[4])||0, interes:r[5]||'', total:parseMonto(r[6])||0, cuotas:parseInt(r[7])||0, tipo:r[8]||'', terceroId:r[9]||'', terceroNombre:r[10]||'', ganBruta:parseMonto(r[11])||0, comision:parseMonto(r[12])||0, ganNeta:parseMonto(r[13])||0, estado:r[14]||'Activo', notas:r[15]||'', comPctRaw:r[16]||'' }; }
 function rowToCuota(r)    { return { id:r[0]||'', prestId:r[1]||'', clienteId:r[2]||'', nro:parseInt(r[3])||0, vencimiento:r[4]||'', monto:parseMonto(r[5])||0, pagado:parseMonto(r[6])||0, saldo:parseMonto(r[7])||0, estado:r[8]||'Pendiente', eventId:r[9]||'' }; }
 function rowToLiquidacion(r) { return { id:r[0]||'', fecha:r[1]||'', tercero:r[2]||'', prestId:r[3]||'', monto:parseMonto(r[4])||0, notas:r[5]||'' }; }
+function rowToPromesa(r)  { return { id:r[0]||'', clienteId:r[1]||'', creada:r[2]||'', fecha:r[3]||'', hora:r[4]||'09:00', monto:parseMonto(r[5])||0, cobrado:parseMonto(r[6])||0, estado:r[7]||'Pendiente', eventId:r[8]||'', notas:r[9]||'', pagoBase:r[10]||'', cerrada:r[11]||'' }; }
 function rowToPago(r)     { return { id:r[0]||'', cuotaId:r[1]||'', prestId:r[2]||'', clienteId:r[3]||'', fecha:r[4]||'', monto:parseMonto(r[5])||0, diasAtraso:parseInt(r[6])||0, notas:r[7]||'' }; }
 
 // Genera el próximo ID disponible buscando el MAX existente + 1.
@@ -2630,6 +2665,7 @@ async function renderDashboard() {
         <div>
           <div style="font-size:13px;font-weight:700;color:var(--red)">En cobranza: ${fmt(deudaMorosos)}</div>
           <div style="font-size:11px;color:var(--muted)">${morosos.length} cliente${morosos.length!==1?'s':''} moroso${morosos.length!==1?'s':''} — fuera de las métricas del dashboard</div>
+          ${avisoPromesasHtml(morosos)}
         </div>
       </div>
       <span style="font-size:12px;color:var(--red);font-weight:600;white-space:nowrap">Ver cobranzas →</span>`;
@@ -2726,10 +2762,11 @@ function renderDetalleCliente(clienteId) {
           <div class="text-muted" style="font-size:12px">${c.id} · @${escapeHtml(c.alias)} · DNI: ****${escapeHtml(c.dni)}</div>
         </div>
       </div>
-      <div class="flex-row">
+      <div class="flex-row" style="flex-wrap:wrap;justify-content:flex-end;max-width:680px">
         <button class="btn btn-ghost btn-sm" onclick="abrirPlanCuotas('${c.id}')" style="border-color:rgba(124,111,255,.3);color:var(--accent2)">📊 Plan de cuotas</button>
         <button class="btn btn-amber btn-sm" onclick="abrirRefinanciarModal('${c.id}')" id="btn-refi-${c.id}">🔄 Refinanciar</button>
         ${puedeCobranza ? `<button class="btn btn-danger btn-sm" onclick="pedirEnviarCobranza('${c.id}')" title="Marca al cliente como moroso: sale del dashboard y pasa a la pantalla Cobranzas">🚨 A cobranza</button>` : ''}
+        ${enCobranza ? `<button class="btn btn-ghost btn-sm" onclick="abrirPromesaModal('${c.id}')" title="Anotar qué día dijo que paga, con aviso en Calendar">🤝 Promesa</button>` : ''}
         ${enCobranza ? `<button class="btn btn-amber btn-sm" onclick="pedirSacarCobranza('${c.id}')" title="Vuelve al cliente al circuito normal del dashboard">↩ Sacar de cobranza</button>` : ''}
         ${vetado ? `<button class="btn btn-ghost btn-sm" onclick="pedirQuitarVeto('${c.id}')">✓ Quitar veto</button>` : `<button class="btn btn-ghost btn-sm" onclick="pedirVetarCliente('${c.id}')" title="Marca al cliente para no prestarle nunca más (se conserva su historial)">⛔ Vetar</button>`}
         <button class="btn btn-ghost btn-sm" onclick="abrirEditClienteModal('${c.id}')">✏ Editar cliente</button>
@@ -2755,6 +2792,7 @@ function renderDetalleCliente(clienteId) {
         <div class="detail-row"><span class="detail-key">Días mora acum.</span><span class="detail-val mono ${diasMora>0?'text-red':''}">${diasMora} días</span></div>
       </div>
     </div>
+    ${historialPromesasHtml(c.id)}
     <div class="table-wrap">
       <div class="card-header"><span class="card-title">Préstamos</span></div>
       <table>
@@ -5562,9 +5600,11 @@ async function eliminarPrestamo(prestId) {
     await eliminarFilasSheets('Pagos!A:H', 2, prestId);
     await eliminarFilasSheets('Calendario!A:F', 1, prestId);
     if ((DB.liquidaciones || []).some(l => l.prestId === prestId)) await eliminarFilasSheets('Liquidaciones!A:F', 3, prestId);
+    const clienteDelPrest = DB.prestamos.find(x => x.id === prestId)?.clienteId;
     await eliminarFilasSheets('Préstamos!A:P', 0, prestId);
     invalidateCache();
     await loadAll(true);
+    await revisarPromesas(clienteDelPrest);
     try { await actualizarEventoMorosos(); } catch(e) { console.warn('Evento morosos:', e); }
     actualizarBadgeCobranzas();
     showToast('✓ Préstamo eliminado' + (todasPagas ? ' (Calendar conservado)' : ' y eventos Calendar borrados'));
@@ -6459,6 +6499,9 @@ async function eliminarCliente(clienteId) {
     for (const pid of DB.prestamos.filter(x => x.clienteId === clienteId).map(x => x.id)) {
       if ((DB.liquidaciones || []).some(l => l.prestId === pid)) await eliminarFilasSheets('Liquidaciones!A:F', 3, pid);
     }
+    const promsCliente = DB.promesas.filter(x => x.clienteId === clienteId);
+    for (const pr of promsCliente) { if (pr.estado === 'Pendiente') await borrarEventoCalendar(pr.eventId); }
+    if (promsCliente.length) await eliminarFilasSheets('Promesas!A:L', 1, clienteId);
     await eliminarFilasSheets('Préstamos!A:P', 1, clienteId);
     await eliminarFilasSheets('Clientes!A:L', 0, clienteId);
     invalidateCache();
@@ -6499,6 +6542,7 @@ function refrescarPantallaActual() {
 // detalle del préstamo), refresca el evento semanal MOROSOS si corresponde.
 async function refrescarMorososSiCorresponde(prestId) {
   if (!prestEnCobranza(prestId)) { actualizarBadgeCobranzas(); return; }
+  await revisarPromesas(DB.prestamos.find(p => p.id === prestId)?.clienteId);
   try { await actualizarEventoMorosos(); } catch(e) { console.warn('Evento morosos:', e); }
   actualizarBadgeCobranzas();
 }
@@ -6558,21 +6602,23 @@ async function renderCobranzas() {
   document.getElementById('cobranzas-loading').style.display = 'flex';
   document.getElementById('cobranzas-content').style.display = 'none';
   await loadAll();
-  const morosos = getListaMorosos();
+  const morosos = ordenarPorPromesa(getListaMorosos());
   const vetados = DB.clientes.filter(c => (c.activo || '') === 'Vetado');
   const deudaTotal = morosos.reduce((a,m) => a + m.deuda, 0);
   const hoy = new Date(); hoy.setHours(0,0,0,0);
 
   const filasMorosos = morosos.map(m => {
-    const dias = m.ultimoPago ? Math.floor((hoy - m.ultimoPago) / 86400000) : null;
+    const dias = m.ultimoPago ? Math.max(0, Math.ceil((hoy - m.ultimoPago) / 86400000)) : null;
     return `<tr class="clickable" onclick="nav('detalle-cliente','${m.clienteId}')">
       <td><div class="td-name">${escapeHtml(m.nombre)} ${m.vetado ? '<span class="pill pill-gray" style="color:var(--red);font-size:9px">⛔</span>' : ''}</div><div class="td-sub">${m.clienteId} · ${m.nPrest} préstamo${m.nPrest!==1?'s':''}</div></td>
       <td class="td-mono">${m.tel ? escapeHtml(m.tel) : '—'}</td>
       <td class="td-mono text-red fw-700">${fmt(m.deuda)}</td>
+      <td>${promesaCeldaHtml(m.clienteId)}</td>
       <td class="td-mono">${m.nCuotas}</td>
       <td>${m.ultimoPago ? fmtFecha(m.ultimoPago) + (dias !== null ? ' <span class="td-sub" style="display:inline">(' + dias + 'd)</span>' : '') : '<span class="text-muted">Nunca pagó</span>'}</td>
       <td style="white-space:nowrap">
         <button class="btn btn-primary btn-sm" onclick="event.stopPropagation();abrirCobroModal('${m.clienteId}')">💵 Cobrar</button>
+        <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();abrirPromesaModal('${m.clienteId}')" title="Anotar qué día dijo que paga, con aviso en Calendar">🤝 Promesa</button>
         <button class="btn btn-ghost btn-sm" onclick="event.stopPropagation();pedirSacarCobranza('${m.clienteId}')" title="Devuelve al cliente al dashboard principal">↩</button>
         ${m.vetado ? '' : `<button class="btn btn-danger btn-sm" onclick="event.stopPropagation();pedirVetarCliente('${m.clienteId}')" title="No prestarle nunca más">⛔</button>`}
       </td>
@@ -6590,7 +6636,8 @@ async function renderCobranzas() {
   }).join('');
 
   document.getElementById('cobranzas-content').innerHTML = `
-    <div class="stats-grid" style="grid-template-columns:repeat(3,1fr)">
+    <div class="stats-grid" style="grid-template-columns:repeat(4,1fr)">
+      ${promesasStatHtml(morosos)}
       <div class="stat-card">
         <div class="stat-label">Deuda en cobranza</div>
         <div class="stat-value text-red">${fmt(deudaTotal)}</div>
@@ -6610,11 +6657,11 @@ async function renderCobranzas() {
     <div class="table-wrap" style="margin-bottom:20px">
       <div class="card-header">
         <span class="card-title">🚨 Morosos en gestión de cobro</span>
-        <button class="btn btn-ghost btn-sm" onclick="sincronizarEventoMorosos()" title="Vuelve a generar/actualizar el evento semanal MOROSOS en Calendar">🔃 Sincronizar Calendar</button>
+        <button class="btn btn-ghost btn-sm" onclick="sincronizarEventoMorosos()" title="Vuelve a generar/actualizar el evento semanal MOROSOS y los avisos de promesas que falten">🔃 Sincronizar Calendar</button>
       </div>
       <table>
-        <thead><tr><th>Cliente</th><th>Teléfono</th><th>Debe</th><th>Cuotas</th><th>Último pago</th><th></th></tr></thead>
-        <tbody>${filasMorosos || '<tr><td colspan="6" style="text-align:center;padding:24px;color:var(--muted)">No hay clientes en cobranza 🎉 Marcá un cliente con el botón "🚨 A cobranza" desde su ficha.</td></tr>'}</tbody>
+        <thead><tr><th>Cliente</th><th>Teléfono</th><th>Debe</th><th>Promesa</th><th>Cuotas</th><th>Último pago</th><th></th></tr></thead>
+        <tbody>${filasMorosos || '<tr><td colspan="7" style="text-align:center;padding:24px;color:var(--muted)">No hay clientes en cobranza 🎉 Marcá un cliente con el botón "🚨 A cobranza" desde su ficha.</td></tr>'}</tbody>
       </table>
     </div>
     ${vetados.length ? `<div class="table-wrap">
@@ -6696,6 +6743,7 @@ async function ejecutarCambioCobranza(clienteId, prestIdSolo, marcar) {
 
     invalidateCache();
     await loadAll(true);
+    await revisarPromesas(clienteId); // si salió de cobranza, su promesa pendiente se cancela
     try { await actualizarEventoMorosos(); } catch(e) { console.warn('Evento morosos:', e); }
     actualizarBadgeCobranzas();
     showToast(marcar ? '🚨 Enviado a cobranza — lo ves en la pantalla Cobranzas' : '✓ De vuelta en el circuito normal. Usá 🔧 Reparar Calendar para recrear sus eventos.');
@@ -6715,7 +6763,8 @@ function abrirCobroModal(clienteId) {
   cobroClienteId = clienteId;
   const cuotas = cuotasCobrablesCliente(clienteId);
   const deuda = cuotas.reduce((a,x) => a + x.saldo, 0);
-  document.getElementById('cobro-sub').textContent = c.apellido + ', ' + c.nombre + ' — debe ' + fmt(deuda) + ' en ' + cuotas.length + ' cuota' + (cuotas.length!==1?'s':'');
+  document.getElementById('cobro-sub').textContent = c.apellido + ', ' + c.nombre + ' — debe ' + fmt(deuda) + ' en ' + cuotas.length + ' cuota' + (cuotas.length!==1?'s':'')
+    + (promesaActiva(clienteId) ? ' · 🤝 prometió ' + textoPromesa(promesaActiva(clienteId)) : '');
   document.getElementById('cobro-fecha').value = ISO(new Date());
   document.getElementById('cobro-monto').value = '';
   document.getElementById('cobro-notas').value = '';
@@ -6829,11 +6878,16 @@ async function confirmarCobro() {
 
     invalidateCache();
     await loadAll(true);
+    const promRes = await revisarPromesas(clienteId);
     try { await actualizarEventoMorosos(); } catch(e) { console.warn('Evento morosos:', e); }
     closeCobroModal();
     const deudaFinal = cuotasCobrablesCliente(clienteId).reduce((a,c) => a + c.saldo, 0);
-    showToast('✓ Cobro de ' + fmt(dist.reduce((a,d) => a + d.aplicar, 0)) + ' registrado en ' + dist.length + ' cuota' + (dist.length!==1?'s':''));
+    showToast('✓ Cobro de ' + fmt(dist.reduce((a,d) => a + d.aplicar, 0)) + ' registrado en ' + dist.length + ' cuota' + (dist.length!==1?'s':'') + (promRes.cumplida ? ' · 🤝 Promesa cumplida' : ''));
     await renderCobranzas();
+    if (promRes.parcial) {
+      const pr = promRes.parcial;
+      setTimeout(() => mostrarConfirm('Pagó menos de lo prometido', 'Prometió ' + fmt(pr.monto) + ' y lleva pagado ' + fmt(pr.cobrado) + '. Faltan ' + fmt(pr.monto - pr.cobrado) + '. ¿Reprogramar el resto para otra fecha? Si cancelás, la promesa sigue como está (' + fmtFecha(parseFecha(pr.fecha)) + ').', () => abrirPromesaModal(clienteId, pr.monto - pr.cobrado)), 400);
+    }
     if (deudaFinal <= 0.01) {
       const cl = DB.clientes.find(x => x.id === clienteId);
       const nombre = cl ? cl.apellido + ', ' + cl.nombre : clienteId;
@@ -6847,6 +6901,346 @@ async function confirmarCobro() {
     btn.disabled = false; btn.textContent = btnLabel;
   }
 }
+
+// ---------- Promesas de pago ----------
+// "Te pago algo el viernes": una promesa activa por cliente en cobranza, con
+// aviso propio en Calendar. Viven en la hoja Promesas (se crea sola) y no
+// tocan la deuda ni los vencimientos. Lo cobrado se calcula desde Pagos:
+// cuentan los pagos cargados DESPUÉS de la promesa (ID mayor a pagoBase).
+// Estados: Pendiente, Cumplida, Cumplida tarde, Incumplida, Reprogramada
+// (pidió otra fecha antes de vencer) y Cancelada; las dos últimas son neutras.
+const PROMESA_COLS = ['ID', 'Cliente', 'Cargada', 'Fecha prometida', 'Hora aviso', 'Monto', 'Cobrado', 'Estado', 'Evento', 'Notas', 'Último pago previo', 'Cerrada'];
+let promesaClienteId = null;
+
+// Con apóstrofo Sheets guarda el texto tal cual (no lo pasa a fecha, hora,
+// número o fórmula). El apóstrofo no se ve ni vuelve al leer.
+function textoSheet(v) { return v ? "'" + v : ''; }
+
+function numId(id) { return parseInt(String(id || '').replace(/\D/g, ''), 10) || 0; }
+
+function promesaActiva(clienteId) {
+  return DB.promesas.filter(p => p.clienteId === clienteId && p.estado === 'Pendiente').sort((a, b) => numId(b.id) - numId(a.id))[0] || null;
+}
+
+// Días hasta la fecha prometida: negativo = vencida, 0 = hoy.
+function diasPromesa(p) {
+  const f = parseFecha(p.fecha);
+  if (!f) return 0;
+  const hoy = new Date(); hoy.setHours(12, 0, 0, 0);
+  return Math.round((f - hoy) / 86400000);
+}
+
+function textoPromesa(p) {
+  return (p.monto > 0 ? fmt(p.monto) : 'pagar algo') + ' el ' + fmtFecha(parseFecha(p.fecha));
+}
+
+function pagosDePromesa(p) {
+  const base = numId(p.pagoBase);
+  return DB.pagos.filter(x => x.clienteId === p.clienteId && numId(x.id) > base && (prestEnCobranza(x.prestId) || /Cobranza$/.test(x.notas)));
+}
+function cobradoPromesa(p) { return Math.max(0, sumar(pagosDePromesa(p), x => x.monto)); }
+
+function resumenPromesas(clienteId) {
+  const ps = DB.promesas.filter(p => p.clienteId === clienteId);
+  const cumplidas = ps.filter(p => p.estado.startsWith('Cumplida')).length;
+  const tarde = ps.filter(p => p.estado === 'Cumplida tarde').length;
+  const fallidas = ps.filter(p => p.estado === 'Incumplida' || (p.estado === 'Pendiente' && diasPromesa(p) < 0)).length;
+  const reprog = ps.filter(p => p.estado === 'Reprogramada').length;
+  return { cumplidas, tarde, reprog, total: cumplidas + fallidas };
+}
+function textoResumenPromesas(clienteId) {
+  const r = resumenPromesas(clienteId);
+  const partes = [];
+  if (r.total) partes.push('cumplió ' + r.cumplidas + ' de ' + r.total + (r.tarde ? ' (' + r.tarde + ' tarde)' : ''));
+  if (r.reprog) partes.push('reprogramó ' + r.reprog);
+  return partes.join(' · ');
+}
+
+// Vencidas primero (la más vieja arriba), después las de hoy; el resto por deuda.
+function ordenarPorPromesa(lista) {
+  const peso = m => { const p = promesaActiva(m.clienteId); return p ? Math.min(1, diasPromesa(p)) : 1; };
+  return [...lista].sort((a, b) => (peso(a) - peso(b)) || (b.deuda - a.deuda));
+}
+
+function contarPromesas(morosos) {
+  const ps = morosos.map(m => promesaActiva(m.clienteId)).filter(Boolean);
+  return { ps, hoy: ps.filter(p => diasPromesa(p) === 0).length, vencidas: ps.filter(p => diasPromesa(p) < 0).length };
+}
+function avisoPromesasHtml(morosos) {
+  const c = contarPromesas(morosos);
+  const partes = [];
+  if (c.hoy) partes.push(c.hoy + ' promesa' + (c.hoy !== 1 ? 's' : '') + ' para hoy');
+  if (c.vencidas) partes.push(c.vencidas + ' vencida' + (c.vencidas !== 1 ? 's' : ''));
+  return partes.length ? '<div style="font-size:12px;font-weight:600;color:var(--amber);margin-top:3px">🤝 ' + partes.join(' · ') + '</div>' : '';
+}
+function promesasStatHtml(morosos) {
+  const c = contarPromesas(morosos);
+  return `<div class="stat-card">
+        <div class="stat-label">Promesas activas</div>
+        <div class="stat-value ${c.hoy || c.vencidas ? 'text-amber' : ''}">${c.ps.length}</div>
+        <div class="stat-meta">${c.hoy} para hoy · ${c.vencidas} vencida${c.vencidas !== 1 ? 's' : ''}</div>
+      </div>`;
+}
+
+function promesaCeldaHtml(clienteId) {
+  const p = promesaActiva(clienteId);
+  const hist = textoResumenPromesas(clienteId);
+  const histHtml = hist ? `<div class="td-sub">${hist}</div>` : '';
+  if (!p) return (hist ? '' : '<span class="text-muted">—</span>') + histHtml;
+  const d = diasPromesa(p);
+  const pill = d < 0 ? `<span class="pill pill-red">Vencida hace ${-d}d</span>`
+    : d === 0 ? '<span class="pill pill-amber">Hoy</span>'
+    : `<span class="pill pill-gray">${d === 1 ? 'Mañana' : 'En ' + d + 'd'}</span>`;
+  return `${pill} <a href="${linkWhatsAppPromesa(p)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir WhatsApp con el mensaje armado" style="color:var(--green);font-size:12px;font-weight:600;text-decoration:none;white-space:nowrap">💬 WhatsApp</a>
+    <div class="td-sub">${fmtFecha(parseFecha(p.fecha))} · ${p.monto > 0 ? fmt(p.monto) + (p.cobrado > 0 ? ' (faltan ' + fmt(p.monto - p.cobrado) + ')' : '') : 'algo'}${p.notas ? ' · ' + escapeHtml(p.notas) : ''}</div>${histHtml}`;
+}
+
+function historialPromesasHtml(clienteId) {
+  const ps = DB.promesas.filter(p => p.clienteId === clienteId).sort((a, b) => numId(b.id) - numId(a.id));
+  if (!ps.length) return '';
+  const pill = p => {
+    if (p.estado === 'Pendiente') return diasPromesa(p) < 0 ? '<span class="pill pill-red">Vencida</span>' : '<span class="pill pill-amber">Pendiente</span>';
+    const color = p.estado === 'Cumplida' ? 'green' : p.estado === 'Cumplida tarde' ? 'amber' : p.estado === 'Incumplida' ? 'red' : 'gray';
+    return `<span class="pill pill-${color}">${escapeHtml(p.estado)}</span>`;
+  };
+  return `<div class="table-wrap" style="margin-bottom:20px">
+      <div class="card-header"><span class="card-title">🤝 Promesas de pago</span><span class="text-muted" style="font-size:12px">${textoResumenPromesas(clienteId)}</span></div>
+      <table>
+        <thead><tr><th>Para el día</th><th>Prometió</th><th>Pagó</th><th>Estado</th><th>Notas</th></tr></thead>
+        <tbody>${ps.map(p => `<tr>
+          <td>${fmtFecha(parseFecha(p.fecha))}<div class="td-sub">cargada ${fmtFecha(parseFecha(p.creada))}</div></td>
+          <td class="td-mono">${p.monto > 0 ? fmt(p.monto) : 'algo'}</td>
+          <td class="td-mono">${fmt(p.cobrado)}</td>
+          <td>${pill(p)}</td>
+          <td>${escapeHtml(p.notas) || '—'}</td>
+        </tr>`).join('')}</tbody>
+      </table>
+    </div>`;
+}
+
+// Teléfono → formato de WhatsApp (549 + área + número). Si no se puede armar
+// con seguridad devuelve '' y WhatsApp pide elegir el contacto.
+function telWhatsApp(tel) {
+  let d = String(tel || '').replace(/\D/g, '').replace(/^00/, '');
+  if (String(tel || '').trim().startsWith('+') && !d.startsWith('54')) return d;
+  if (d.startsWith('54') && d.length > 10) d = d.slice(2).replace(/^9/, '');
+  d = d.replace(/^0/, '');
+  if (d.length === 12) { // área + 15 + número
+    const i = [2, 3, 4].find(n => d.substr(n, 2) === '15');
+    if (i) d = d.slice(0, i) + d.slice(i + 2);
+  }
+  return d.length === 10 ? '549' + d : '';
+}
+function linkWhatsAppPromesa(p) {
+  const c = DB.clientes.find(x => x.id === p.clienteId) || {};
+  const d = diasPromesa(p);
+  const falta = p.monto > 0 ? fmt(p.monto - p.cobrado) : 'un pago';
+  const f = fmtFecha(parseFecha(p.fecha));
+  const msg = 'Hola ' + (c.nombre || '').trim() + '! ' + (d < 0
+    ? 'Habíamos quedado en ' + falta + ' para el ' + f + ' y todavía no lo recibí. ¿Cuándo me lo podés pasar?'
+    : 'Te recuerdo que quedamos en ' + falta + ' para ' + (d === 0 ? 'hoy' : 'el ' + f) + '. ¿Me confirmás?');
+  return 'https://wa.me/' + telWhatsApp(c.tel) + '?text=' + encodeURIComponent(msg);
+}
+
+// ---------- Promesas: Calendar ----------
+
+function eventoPromesa(p) {
+  const c = DB.clientes.find(x => x.id === p.clienteId) || {};
+  const nombre = c.apellido ? c.apellido + ', ' + c.nombre : p.clienteId;
+  const deuda = sumar(cuotasCobrablesCliente(p.clienteId), x => x.saldo);
+  const hist = textoResumenPromesas(p.clienteId);
+  const [h, m] = p.hora.split(':').map(Number);
+  const inicio = parseFecha(p.fecha); inicio.setHours(h, m, 0, 0);
+  const fin = new Date(inicio.getTime() + 15 * 60000);
+  const dt = d => ({ dateTime: ISO(d) + 'T' + d.toTimeString().slice(0, 8), timeZone: 'America/Argentina/Buenos_Aires' });
+  return {
+    summary: '🤝 ' + nombre + ' prometió ' + (p.monto > 0 ? fmt(p.monto) + (p.cobrado > 0 ? ' (faltan ' + fmt(p.monto - p.cobrado) + ')' : '') : 'pagar algo'),
+    description: 'Promesa de pago cargada el ' + p.creada + '\nDeuda total: ' + fmt(deuda) + (c.tel ? '\n📞 ' + c.tel : '') + (p.notas ? '\n📝 ' + p.notas : '') + (hist ? '\nHistorial: ' + hist : ''),
+    start: dt(inicio), end: dt(fin),
+    colorId: '6',
+    reminders: { useDefault: false, overrides: [{ method: 'popup', minutes: 0 }] },
+    extendedProperties: { private: { prestamosApp: 'promesa' } }
+  };
+}
+
+// Crea (o actualiza, si ya tiene) el aviso. Devuelve el ID del evento, '' si falló.
+async function guardarEventoPromesa(p) {
+  if (!CFG.calId || !TOKEN) return '';
+  const base = 'https://www.googleapis.com/calendar/v3/calendars/' + encodeURIComponent(CFG.calId) + '/events';
+  try {
+    const r = await fetch(base + (p.eventId ? '/' + p.eventId : ''), {
+      method: p.eventId ? 'PATCH' : 'POST',
+      headers: { Authorization: 'Bearer ' + TOKEN, 'Content-Type': 'application/json' },
+      body: JSON.stringify(eventoPromesa(p))
+    });
+    if (handleCalendarAuthError(r.status) || !r.ok) return '';
+    return (await r.json()).id || '';
+  } catch(e) { console.warn('Aviso de promesa', p.id, e); return ''; }
+}
+
+// Recrea los avisos de promesas pendientes que no llegaron a Calendar.
+async function repararAvisosPromesas() {
+  let ok = true;
+  for (const p of DB.promesas.filter(x => x.estado === 'Pendiente' && !x.eventId && diasPromesa(x) >= 0)) {
+    const eventId = await guardarEventoPromesa(p);
+    if (eventId) await actualizarPromesa(p, { eventId }); else ok = false;
+  }
+  return ok;
+}
+
+// ---------- Promesas: guardar y cerrar ----------
+
+// Graba en la hoja los campos que cambian y recién después en memoria.
+async function actualizarPromesa(p, cambios) {
+  const fila = (await sheetsGet('Promesas!A1:A')).findIndex(r => r[0] === p.id) + 1;
+  if (!fila) throw new Error('No se encontró la promesa ' + p.id + ' en Sheets');
+  const n = { ...p, ...cambios };
+  await sheetsUpdate(`Promesas!G${fila}:I${fila}`, [[n.cobrado.toFixed(2), n.estado, textoSheet(n.eventId)]]);
+  await sheetsUpdate(`Promesas!L${fila}`, [[textoSheet(n.cerrada)]]);
+  Object.assign(p, cambios);
+}
+
+async function cerrarPromesa(p, estado) {
+  const eventId = p.eventId;
+  await actualizarPromesa(p, { estado, cobrado: cobradoPromesa(p), eventId: '', cerrada: fmtFechaES(new Date()) });
+  await borrarEventoCalendar(eventId);
+}
+
+// Se llama después de todo cambio que afecte a un moroso (cobros, ajustes,
+// salir de cobranza): cierra la promesa si se cumplió o si ya no corresponde,
+// y si pagó una parte actualiza el aviso con lo que falta. No lanza errores:
+// el cobro ya quedó registrado y no debe mostrarse como fallido por esto.
+async function revisarPromesas(clienteId) {
+  const res = { cumplida: null, parcial: null };
+  try {
+    const debe = sumar(cuotasCobrablesCliente(clienteId), c => c.saldo) > 0.01;
+    // Se deshizo un pago que la había dado por cumplida: vuelve a quedar pendiente.
+    const ultima = DB.promesas.filter(p => p.clienteId === clienteId).sort((a, b) => numId(b.id) - numId(a.id))[0];
+    if (debe && ultima && ultima.estado.startsWith('Cumplida')) {
+      const objetivo = ultima.monto > 0 ? ultima.monto - 1 : 0.01;
+      const cob = cobradoPromesa(ultima);
+      if (ultima.cobrado >= objetivo && cob < objetivo) {
+        await actualizarPromesa(ultima, { estado: 'Pendiente', cobrado: cob, cerrada: '' });
+        if (diasPromesa(ultima) >= 0) await actualizarPromesa(ultima, { eventId: await guardarEventoPromesa(ultima) });
+        return res;
+      }
+    }
+    for (const p of DB.promesas.filter(x => x.clienteId === clienteId && x.estado === 'Pendiente')) {
+      const cob = cobradoPromesa(p);
+      if (cob > 0 && (!debe || p.monto <= 0 || cob >= p.monto - 1)) {
+        const ultPago = Math.max(...pagosDePromesa(p).map(x => +parseFecha(x.fecha) || 0));
+        await cerrarPromesa(p, ultPago > +parseFecha(p.fecha) ? 'Cumplida tarde' : 'Cumplida');
+        res.cumplida = p;
+      } else if (!debe) {
+        await cerrarPromesa(p, 'Cancelada');
+      } else if (Math.abs(cob - p.cobrado) > 0.01) {
+        const subio = cob > p.cobrado;
+        await actualizarPromesa(p, { cobrado: cob });
+        if (p.eventId) await guardarEventoPromesa(p);
+        if (subio) res.parcial = p;
+      }
+    }
+  } catch(e) {
+    console.warn('Promesas:', e);
+    setTimeout(() => showToast('⚠ No se pudo actualizar la promesa de pago. Revisala en Cobranzas.', 'error'), 3600);
+  }
+  return res;
+}
+
+function abrirPromesaModal(clienteId, montoSugerido) {
+  const c = DB.clientes.find(x => x.id === clienteId);
+  if (!c) return;
+  promesaClienteId = clienteId;
+  const p = promesaActiva(clienteId);
+  const deuda = sumar(cuotasCobrablesCliente(clienteId), x => x.saldo);
+  const hist = textoResumenPromesas(clienteId);
+  const manana = new Date(); manana.setDate(manana.getDate() + 1);
+  document.getElementById('prom-titulo').textContent = p ? 'Reprogramar promesa' : 'Promesa de pago';
+  document.getElementById('prom-sub').textContent = c.apellido + ', ' + c.nombre + ' — debe ' + fmt(deuda) + (hist ? ' · ' + hist : '');
+  const box = document.getElementById('prom-actual');
+  box.style.display = p ? 'block' : 'none';
+  box.innerHTML = p ? `
+    <div class="calc-row"><span class="calc-label">Promesa actual</span><span class="calc-val">${textoPromesa(p)}</span></div>
+    ${p.cobrado > 0 ? `<div class="calc-row"><span class="calc-label">Ya pagó</span><span class="calc-val text-green">${fmt(p.cobrado)}</span></div>` : ''}
+    <div class="flex-row" style="margin-top:10px;flex-wrap:wrap">
+      <button class="btn btn-danger btn-sm" onclick="cerrarPromesaManual('Incumplida')" title="Cuenta en contra en su historial">✗ No cumplió</button>
+      <button class="btn btn-ghost btn-sm" onclick="cerrarPromesaManual('Cancelada')" title="La cargaste por error: no cuenta en su historial">Quitar promesa</button>
+    </div>
+    <div class="form-hint" style="margin-top:8px">${diasPromesa(p) < 0 ? 'Si guardás otra fecha, la anterior queda como incumplida.' : 'Si guardás otra fecha, la anterior queda como reprogramada.'}</div>` : '';
+  document.getElementById('prom-fecha').min = ISO(new Date());
+  document.getElementById('prom-fecha').value = ISO(manana);
+  document.getElementById('prom-hora').value = p && /^\d\d:\d\d$/.test(p.hora) ? p.hora : '09:00';
+  const sugerido = montoSugerido || (p && p.monto > 0 ? p.monto - p.cobrado : 0);
+  document.getElementById('prom-monto').value = sugerido ? Math.round(sugerido) : '';
+  document.getElementById('prom-notas').value = p ? p.notas : '';
+  document.getElementById('btn-promesa').textContent = p ? 'Reprogramar' : 'Guardar promesa';
+  document.getElementById('promesaModal').classList.add('open');
+}
+function cerrarPromesaModal() { cerrarModal('promesaModal'); promesaClienteId = null; }
+
+async function guardarPromesa() {
+  const clienteId = promesaClienteId;
+  if (!clienteId) return;
+  const fechaStr = document.getElementById('prom-fecha').value;
+  const hora = document.getElementById('prom-hora').value || '09:00';
+  const montoStr = document.getElementById('prom-monto').value.trim();
+  const monto = parseFloat(montoStr) || 0;
+  const notas = document.getElementById('prom-notas').value.trim();
+  if (!fechaStr) { showToast('Elegí qué día paga', 'error'); return; }
+  if (new Date(fechaStr + 'T' + hora) <= new Date()) { showToast('Ese día y hora ya pasaron: el aviso no sonaría', 'error'); return; }
+  if (montoStr && monto <= 0) { showToast('El monto tiene que ser mayor a cero (o dejalo vacío)', 'error'); return; }
+  const deuda = sumar(cuotasCobrablesCliente(clienteId), x => x.saldo);
+  if (monto > deuda + 1) { showToast('El monto supera lo que debe (' + fmt(deuda) + ')', 'error'); return; }
+  if (!asegurarSesion(5)) return;
+
+  const btn = document.getElementById('btn-promesa');
+  if (btn.disabled) return;
+  const lbl = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Guardando...';
+  let eventoNuevo = '', grabada = false;
+  try {
+    await asegurarHoja('Promesas', PROMESA_COLS);
+    await loadAll(true); // pagos y promesas al día, por si se cargó algo desde otro dispositivo
+    const anteriores = DB.promesas.filter(p => p.clienteId === clienteId && p.estado === 'Pendiente');
+    const p = {
+      id: nextId('PROM-', DB.promesas), clienteId, creada: fmtFechaES(new Date()),
+      fecha: fmtFechaES(new Date(fechaStr + 'T12:00:00')), hora, monto, cobrado: 0, estado: 'Pendiente',
+      eventId: '', notas, pagoBase: 'PAGO-' + Math.max(0, ...DB.pagos.map(x => numId(x.id))), cerrada: ''
+    };
+    p.eventId = eventoNuevo = await guardarEventoPromesa(p);
+    await sheetsAppend('Promesas!A:L', [[p.id, p.clienteId, textoSheet(p.creada), textoSheet(p.fecha), textoSheet(p.hora), monto ? monto.toFixed(2) : '', 0, p.estado, textoSheet(p.eventId), textoSheet(p.notas), p.pagoBase, '']]);
+    grabada = true;
+    DB.promesas.push(p);
+    for (const a of anteriores) await cerrarPromesa(a, diasPromesa(a) < 0 ? 'Incumplida' : 'Reprogramada');
+    try { await actualizarEventoMorosos(); } catch(e) { console.warn('Evento morosos:', e); }
+    cerrarPromesaModal();
+    if (p.eventId) showToast('🤝 Promesa guardada: ' + textoPromesa(p) + '. Te aviso a las ' + hora);
+    else showToast('⚠ Promesa guardada, pero SIN aviso en Calendar. ' + (CFG.calId ? 'Tocá 🔃 Sincronizar Calendar en Cobranzas.' : 'No tenés Calendar ID configurado.'), 'error');
+    refrescarPantallaActual();
+  } catch(e) {
+    console.error(e);
+    if (!grabada && eventoNuevo) { try { await borrarEventoCalendar(eventoNuevo); } catch(_) {} }
+    showToast('Error al guardar la promesa: ' + e.message, 'error');
+  } finally {
+    btn.disabled = false; btn.textContent = lbl;
+  }
+}
+
+async function cerrarPromesaManual(estado) {
+  const p = promesaActiva(promesaClienteId);
+  if (!p || !asegurarSesion(5)) return;
+  cerrarPromesaModal();
+  try {
+    await cerrarPromesa(p, estado);
+    try { await actualizarEventoMorosos(); } catch(e) { console.warn('Evento morosos:', e); }
+    showToast(estado === 'Incumplida' ? 'Anotada como incumplida' : '✓ Promesa quitada');
+    refrescarPantallaActual();
+  } catch(e) {
+    showToast('Error: ' + e.message, 'error');
+  }
+}
+
+document.getElementById('promesaModal').addEventListener('click', e => { if (e.target === document.getElementById('promesaModal')) cerrarPromesaModal(); });
 
 // ---------- Evento semanal MOROSOS en Calendar ----------
 
@@ -6893,7 +7287,7 @@ async function actualizarEventoMorosos() {
   const total = lista.reduce((a,m) => a + m.deuda, 0);
   const summary = '🔴 MOROSOS (' + lista.length + ') — deben ' + fmt(total);
   const description = 'Recordatorio semanal de cobranzas — Prestamo$\n\n'
-    + lista.map(m => '• ' + m.nombre + ' — debe ' + fmt(m.deuda) + ' (' + m.nCuotas + ' cuota' + (m.nCuotas!==1?'s':'') + ')' + (m.tel ? ' · 📞 ' + m.tel : '')).join('\n')
+    + lista.map(m => '• ' + m.nombre + ' — debe ' + fmt(m.deuda) + ' (' + m.nCuotas + ' cuota' + (m.nCuotas!==1?'s':'') + ')' + (m.tel ? ' · 📞 ' + m.tel : '') + (promesaActiva(m.clienteId) ? ' · 🤝 prometió ' + textoPromesa(promesaActiva(m.clienteId)) : '')).join('\n')
     + '\n\nActualizado el ' + fmtFechaES(new Date()) + '. Se actualiza solo con cada cobro registrado en el sistema.';
 
   try {
@@ -6926,8 +7320,9 @@ async function actualizarEventoMorosos() {
 async function sincronizarEventoMorosos() {
   if (!CFG.calId) { showToast('No tenés Calendar ID configurado', 'error'); return; }
   showToast('Actualizando evento MOROSOS en Calendar...');
-  const ok = await actualizarEventoMorosos();
-  showToast(ok ? '✓ Evento semanal MOROSOS actualizado en Calendar' : '⚠ No se pudo actualizar el evento en Calendar', ok ? 'success' : 'error');
+  await loadAll(true);
+  const ok = (await actualizarEventoMorosos()) && (await repararAvisosPromesas());
+  showToast(ok ? '✓ Evento semanal MOROSOS y avisos de promesas al día en Calendar' : '⚠ No se pudo actualizar el evento en Calendar', ok ? 'success' : 'error');
 }
 
 // ---------- Veto (lista negra reversible) ----------
