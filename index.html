@@ -7623,11 +7623,15 @@ function textoMoraCliente(i) {
   const saldo = sumar(cuotas.filter(c => !pagada(c)), c => c.saldo);
   const lineas = [
     `*${i.cliente}* — ${i.dias === 0 ? 'vence hoy' : pl(i.dias, 'día') + ' de atraso'}`,
-    `• Crédito${inicio ? ' del ' + fmtFecha(inicio) : ''}: ${plan}`,
+    `• Crédito${inicio ? ' creado el ' + fmtFecha(inicio) : ''}: ${plan}`,
     `• Pagó hasta ahora: ${pagos.length ? unir(pagos) : 'nada todavía'}`,
   ];
   if (i.ultimoPago) lineas.push(`• Último pago registrado: ${fmtFecha(i.ultimoPago)}`);
   lineas.push(`• Debe hoy: ${fmt(i.monto)} (cuota${venc.length !== 1 ? 's' : ''} ${unir(venc)})`);
+  // Próxima a vencer, aparte de lo exigible hoy para que no se reclame antes de tiempo
+  const futuras = cuotas.filter(c => !pagada(c) && !i.vencIds.has(c.id)).map(c => ({ ...c, _f: parseFecha(c.vencimiento) }))
+    .filter(c => c._f).sort((a, b) => a._f - b._f);
+  if (futuras.length) lineas.push(`• Próxima a vencer: cuota ${futuras[0].pos} de ${fmt(futuras[0].saldo)}, vence el ${fmtFecha(futuras[0]._f)}` + (futuras.length > 1 ? ` (después ${futuras.length > 2 ? 'quedan' : 'queda'} ${futuras.length - 1} más)` : ''));
   if (saldo - i.monto > 0.5) lineas.push(`• Le falta para terminar el crédito: ${fmt(saldo)} en total`);
   return lineas.join('\n');
 }
