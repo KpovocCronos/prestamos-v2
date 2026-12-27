@@ -7566,7 +7566,7 @@ function moraDeTerceros(prests) {
       nVenc: venc.length, monto: sumar(venc, c => c.saldo),
       dias: Math.max(0, Math.round((hoy - venc[0]._f) / 86400000)), desde: venc[0]._f,
       nHoy: venc.filter(c => c._f >= hoy).length,
-      ultimoPago: ult, enCobranza: p.estado === 'En cobranza',
+      ultimoPago: ult, enCobranza: p.estado === 'En cobranza', vencIds: new Set(venc.map(c => c.id)),
     });
   });
   const lista = Object.values(grupos);
@@ -7600,11 +7600,45 @@ function renderMoraTerceros(prests) {
       </tr>`).join('')}</tbody>
     </table></div>`).join('');
 }
+// Detalle de un crédito en mora para el WhatsApp al tercero: qué se pactó, qué pagó y qué debe.
+// Las cuotas se numeran por posición entre las vigentes: con salteos o unificaciones
+// el nro guardado puede superar la cantidad de cuotas ("cuota 5 de 3").
+function textoMoraCliente(i) {
+  const cuotas = DB.cuotas.filter(c => c.prestId === i.p.id && c.estado !== 'Salteada' && c.estado !== 'Refinanciada')
+    .sort((a, b) => a.nro - b.nro).map((c, k) => ({ ...c, pos: k + 1 }));
+  const n = cuotas.length;
+  const pl = (x, t) => x + ' ' + t + (x !== 1 ? 's' : '');
+  const unir = arr => arr.length > 1 ? arr.slice(0, -1).join(', ') + ' y ' + arr[arr.length - 1] : arr[0];
+  const pagada = c => c.estado.startsWith('Pagada') || c.saldo <= 0.01;
+
+  const iguales = cuotas.every(c => Math.abs(c.monto - cuotas[0].monto) < 1);
+  const plan = iguales ? `${pl(n, 'cuota')} de ${fmt(cuotas[0].monto)}` : `${pl(n, 'cuota')} de distinto monto (total ${fmt(sumar(cuotas, c => c.monto))})`;
+  const inicio = parseFecha(i.p.fechaInicio);
+
+  const completas = cuotas.filter(pagada).length;
+  const pagos = completas ? [pl(completas, 'cuota') + ' completa' + (completas !== 1 ? 's' : '')] : [];
+  cuotas.filter(c => !pagada(c) && c.pagado > 0.01).forEach(c => pagos.push(`${fmt(c.pagado)} de la cuota ${c.pos}`));
+
+  const venc = cuotas.filter(c => i.vencIds.has(c.id)).map(c => c.pos);
+  const saldo = sumar(cuotas.filter(c => !pagada(c)), c => c.saldo);
+  const lineas = [
+    `*${i.cliente}* — ${i.dias === 0 ? 'vence hoy' : pl(i.dias, 'día') + ' de atraso'}`,
+    `• Crédito${inicio ? ' creado el ' + fmtFecha(inicio) : ''}: ${plan}`,
+    `• Pagó hasta ahora: ${pagos.length ? unir(pagos) : 'nada todavía'}`,
+  ];
+  if (i.ultimoPago) lineas.push(`• Último pago registrado: ${fmtFecha(i.ultimoPago)}`);
+  lineas.push(`• Debe hoy: ${fmt(i.monto)} (cuota${venc.length !== 1 ? 's' : ''} ${unir(venc)})`);
+  // Próxima a vencer, aparte de lo exigible hoy para que no se reclame antes de tiempo
+  const futuras = cuotas.filter(c => !pagada(c) && !i.vencIds.has(c.id)).map(c => ({ ...c, _f: parseFecha(c.vencimiento) }))
+    .filter(c => c._f).sort((a, b) => a._f - b._f);
+  if (futuras.length) lineas.push(`• Próxima a vencer: cuota ${futuras[0].pos} de ${fmt(futuras[0].saldo)}, vence el ${fmtFecha(futuras[0]._f)}` + (futuras.length > 1 ? ` (después ${futuras.length > 2 ? 'quedan' : 'queda'} ${futuras.length - 1} más)` : ''));
+  if (saldo - i.monto > 0.5) lineas.push(`• Le falta para terminar el crédito: ${fmt(saldo)} en total`);
+  return lineas.join('\n');
+}
 function copiarMoraTercero(clave, btn) {
   const g = _moraTerceros[clave];
   if (!g) return;
-  const lineas = g.items.map(i => `• ${i.cliente} — ${i.dias === 0 ? 'vencía hoy' : i.dias + ' día' + (i.dias !== 1 ? 's' : '') + ' de atraso'}, ${i.nVenc} cuota${i.nVenc !== 1 ? 's' : ''} (${fmt(i.monto)})` + (i.ultimoPago ? `, último pago ${fmtFecha(i.ultimoPago)}` : ', nunca pagó'));
-  const msg = `Hola! Estos clientes tuyos tienen cuotas sin pagar:\n\n${lineas.join('\n')}\n\nTotal adeudado: ${fmt(sumar(g.items, i => i.monto))}\n¿Me decís qué onda con cada uno? 🙏`;
+  const msg = `Hola! Estos clientes tuyos tienen cuotas sin pagar:\n\n${g.items.map(textoMoraCliente).join('\n\n')}\n\n*Total vencido: ${fmt(sumar(g.items, i => i.monto))}*\n¿Me decís qué onda con cada uno? 🙏`;
   const ok = () => { const t = btn.textContent; btn.textContent = '✓ Copiado'; setTimeout(() => btn.textContent = t, 1500); };
   if (navigator.clipboard && window.isSecureContext) navigator.clipboard.writeText(msg).then(ok, () => prompt('Copiá el mensaje:', msg));
   else prompt('Copiá el mensaje:', msg);
